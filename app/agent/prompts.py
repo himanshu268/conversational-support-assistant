@@ -134,9 +134,11 @@ CLARIFY_PROMPT = """The customer's message is too vague to answer safely.
 
 Customer message: "{question}"
 What is missing: {missing}
+Tone: {tone}
 
-Ask for exactly what is missing in one short question. Add one sentence saying \
-what you will do once you have it. Maximum 45 words. No emoji."""
+Ask for exactly what is missing in one short question, addressing the customer \
+directly as "you". Add one sentence saying what you will do once you have it. \
+Maximum 55 words. No emoji."""
 
 
 # ------------------------------------------------------------------ builders

@@ -75,13 +75,23 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Starlette does not send a literal "*" when credentials are enabled - it echoes
+# the caller's Origin back, which would let *any* site make credentialed requests.
+# Auth here is a Bearer token in a header, which needs no credentials flag, so the
+# flag is only enabled when an explicit origin list is configured.
+_wildcard_cors = "*" in settings.cors_origin_list
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
-    allow_credentials=True,
+    allow_credentials=not _wildcard_cors,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+if _wildcard_cors and settings.environment == "production":
+    logger.warning(
+        "CORS_ORIGINS is '*' in production. Set an explicit origin list; "
+        "cookie-based credentials are disabled while it is a wildcard."
+    )
 
 app.include_router(routes_auth.router, prefix=API_PREFIX)
 app.include_router(routes_chat.router, prefix=API_PREFIX)

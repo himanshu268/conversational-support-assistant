@@ -112,6 +112,17 @@ def build_index(force: bool = False) -> dict[str, Any]:
     return manifest
 
 
+def clear_caches() -> None:
+    """Drop every memoised layer so the next read reflects the files on disk.
+
+    `build_index()` alone is not enough: the chunk list and the loaded FAISS store
+    are both memoised, so a reindex would rebuild the files and then keep serving
+    the old in-memory index.
+    """
+    load_chunks.cache_clear()
+    load_vectorstore.cache_clear()
+
+
 def read_manifest() -> dict[str, Any]:
     if MANIFEST_PATH.exists():
         return json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))

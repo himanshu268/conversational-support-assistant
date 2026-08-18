@@ -83,7 +83,14 @@ def current_user_optional(
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Authentication required")
         return None
     payload = decode_token(creds.credentials)
-    return db.get(User, payload.get("sub"))
+    user = db.get(User, payload.get("sub"))
+    if user is None:
+        # The token is well formed but its subject is gone. Silently downgrading to
+        # anonymous would let a deleted account keep chatting.
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token subject no longer exists")
+    if not user.is_active:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Account disabled")
+    return user
 
 
 def current_user(user: Optional[User] = Depends(current_user_optional)) -> User:

@@ -14,6 +14,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# Shipped in .env.example so the project runs out of the box; refused in production.
+DEFAULT_JWT_SECRET = "change-me-in-production-please-32chars-min"
+
 Provider = Literal["openai", "deepseek", "offline"]
 EmbeddingBackend = Literal["local", "openai"]
 
@@ -89,7 +92,7 @@ class Settings(BaseSettings):
     repeat_question_threshold: int = 3
 
     # ---------------------------------------------------------------- auth
-    jwt_secret: str = "change-me-in-production-please-32chars-min"
+    jwt_secret: str = DEFAULT_JWT_SECRET
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60 * 12
     allow_anonymous_chat: bool = True      # demo/eval friendliness
@@ -103,6 +106,20 @@ class Settings(BaseSettings):
     tracing_enabled: bool = Field(default=False, description="LangSmith tracing")
 
     # ---------------------------------------------------------------- derived
+    @model_validator(mode="after")
+    def _reject_insecure_production(self) -> "Settings":
+        """Fail loudly rather than sign tokens with a public secret."""
+        if self.environment.lower() in {"production", "prod"}:
+            if self.jwt_secret == DEFAULT_JWT_SECRET:
+                raise ValueError(
+                    "JWT_SECRET is still the example value from .env.example. "
+                    "Set a real secret (32+ random chars) before running with "
+                    "ENVIRONMENT=production."
+                )
+            if len(self.jwt_secret) < 32:
+                raise ValueError("JWT_SECRET must be at least 32 characters in production.")
+        return self
+
     @model_validator(mode="after")
     def _resolve_provider(self) -> "Settings":
         if self.llm_provider != "offline" and not self.api_key:

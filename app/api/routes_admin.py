@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import __version__
@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.db import ChatSession, Escalation, Feedback, MessageLog, get_db
 from app.llm import provider_health
 from app.rag.retriever import get_retriever
-from app.rag.store import build_index, read_manifest
+from app.rag.store import build_index, clear_caches, read_manifest
 from app.schemas import AnalyticsResponse, HealthResponse
 from app.services import escalation as esc_service
 from app.services.analytics import summary
@@ -24,11 +24,12 @@ settings = get_settings()
 @router.get("/health", response_model=HealthResponse)
 def health(db: Session = Depends(get_db)) -> HealthResponse:
     """Config, index and data counts. Does not call the LLM provider."""
+    def total(model) -> int:
+        return int(db.execute(select(func.count()).select_from(model)).scalar_one())
+
     counts = {
-        "sessions": len(db.execute(select(ChatSession.id)).all()),
-        "messages": len(db.execute(select(MessageLog.id)).all()),
-        "feedback": len(db.execute(select(Feedback.id)).all()),
-        "escalations": len(db.execute(select(Escalation.id)).all()),
+        "sessions": total(ChatSession), "messages": total(MessageLog),
+        "feedback": total(Feedback), "escalations": total(Escalation),
     }
     index: dict = {"error": "index not built - run scripts/build_index.py"}
     try:
@@ -137,9 +138,15 @@ def kb_search(
 @router.post("/kb/reindex")
 def kb_reindex(force: bool = True) -> dict:
     """Rebuild the FAISS index (after editing the knowledge base)."""
+    # Order matters: drop the cached chunk list and vector store first, otherwise
+    # build_index re-embeds the *cached* chunks and the retriever is rebuilt around
+    # the old index - the endpoint reported success and changed nothing.
+    clear_caches()
     manifest = build_index(force=force)
+    clear_caches()
     get_retriever.cache_clear()
-    return {"status": "rebuilt", "manifest": manifest}
+    stats = get_retriever().stats()
+    return {"status": "rebuilt", "manifest": manifest, "loaded": stats}
 
 
 @router.get("/graph")

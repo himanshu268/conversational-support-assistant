@@ -52,7 +52,7 @@ Confirm with `curl localhost:8000/api/v1/health/provider`.
 ```bash
 ./run.sh cli      # terminal chat client (no server needed)
 ./run.sh ui       # Streamlit frontend (needs the API running)
-./run.sh test     # 132 tests
+./run.sh test     # 175 tests
 ./run.sh eval     # behavioural evaluation on 45 labelled cases
 make seed         # load demo conversations, feedback and a live ticket
 ```
@@ -146,11 +146,12 @@ Full design rationale: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 | **Hallucination rate** | **0%** | no grounded answer states a number absent from its sources |
 | Grounding decision accuracy | **97.4%** | one known miss, below |
 
-Test suite: **132 tests**, all passing, no network required.
+Test suite: **175 tests**, all passing, no network required.
 
 ```
 tests/test_data_and_retrieval.py    26   cleaning correctness, retrieval quality, scope separation
 tests/test_agent.py                 53   intent, sentiment, routing, memory, escalation, authz
+tests/test_regressions.py           43   one test per defect found in review (see below)
 tests/test_api.py                   28   every endpoint, plus 401/403/404/409/422 paths
 tests/test_feedback_and_logging.py  14   log completeness, feedback triage, analytics
 tests/test_evaluation.py            11   the metrics above, as regression guards
@@ -420,6 +421,50 @@ tested.
 
 ---
 
+## What a review pass found
+
+The suite above was green while all of the following were live, which is the
+honest reason `tests/test_regressions.py` exists — the gaps were in the tests as
+much as in the code. Each defect below has a named test pinning it.
+
+**Customer-visible, and the worst of the set:** an upset customer who had not yet
+said *what* was wrong ("this is unacceptable", "this is annoying") retrieved
+nothing, so the router treated them as off-topic and replied *"that's outside
+ShopSphere customer support"*. So did anyone opening with "I need help with
+something". Both now route to a clarifying question that acknowledges the problem
+first; a genuinely off-topic question is still refused.
+
+- **`ok thanks` was refused.** The small-talk patterns required the message to
+  *start* with the thanks, so common leading filler fell through to retrieval.
+- **A furious customer was told their problem "is not covered by my support
+  knowledge base".** The router escalates a single message that is already at
+  maximum frustration, but `classify_reason` only saw the *running* count, so the
+  reason fell through to `knowledge_gap`. It now sees this turn's level too.
+- **Frustration never cooled down.** The counter only ever increased, so once a
+  session crossed the threshold every later turn escalated — and a completed
+  handoff did not reset it. It now decays on a calm turn and clears after a human
+  replies.
+- **One angry session produced a queue full of duplicate tickets.** An open ticket
+  is now reused and its priority raised in place rather than re-created per turn.
+- **`POST /kb/reindex` reported success and changed nothing.** The chunk list and
+  the FAISS store are both memoised, and only the retriever cache was being
+  cleared — so an edited knowledge base silently never took effect.
+- **CORS `*` plus `allow_credentials=True` granted credentialed access to any
+  origin.** Starlette echoes the caller's `Origin` back instead of sending `*`, so
+  this was a live cross-origin hole rather than the harmless misconfiguration it
+  looks like. Auth here is a Bearer header, which needs no credentials flag.
+- **Production would boot and sign tokens with the example `JWT_SECRET`** from
+  `.env.example`. Now a startup error.
+- **A valid token for a deleted user silently became an anonymous session**
+  instead of a 401.
+- **One global lock wrapped every graph invocation**, so with a real provider every
+  customer queued behind whoever was waiting on the API. Now one lock per
+  conversation — which is the invariant that actually matters — measured at 4.1x
+  concurrent throughput versus 2.0x before.
+- Smaller: `/health` counted rows by loading them all; the offline clarify text
+  said *"the topic **they** need help with"*; `scripts/` was importable only by
+  namespace-package accident; ticket ids were generated without a collision check.
+
 ## Design decisions worth defending
 
 **Grounding is control flow, not a prompt instruction.** The prompt says "don't
@@ -460,7 +505,7 @@ means a provider outage degrades fluency, not grounding.
 make setup     # venv + dependencies + VADER lexicon + .env
 make data      # raw -> cleaned
 make index     # build the FAISS index
-make test      # 132 tests
+make test      # 175 tests
 make eval      # behavioural evaluation
 make check     # data + index + tests + eval, end to end
 make reset     # wipe the local databases (keeps the index)

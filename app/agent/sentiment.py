@@ -30,9 +30,11 @@ PROFANITY = {
 
 STRONG_NEGATIVE = {
     "ridiculous", "unacceptable", "outrageous", "appalling", "disgusting", "furious",
-    "livid", "angry", "annoyed", "frustrated", "frustrating", "fed up", "sick of",
+    "livid", "angry", "annoyed", "annoying", "irritating", "irritated",
+    "frustrated", "frustrating", "fed up", "sick of", "disappointed", "disappointing",
     "worst", "horrible", "terrible", "awful", "never again", "cancel my account",
     "reporting you", "consumer court", "legal action", "sue", "complaint",
+    "joke of a", "waste of my time", "no help", "not helpful", "unhelpful",
 }
 
 REPEAT_CUES = (

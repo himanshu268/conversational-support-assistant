@@ -58,6 +58,7 @@ class AgentState(TypedDict, total=False):
     out_of_scope: bool
     sentiment: dict[str, Any]
     security_incident: bool                       # suspected fraud / account compromise
+    help_request: bool                            # asked for help without naming a topic
     frustration_events: int                       # running total for the session
     repeat_counts: Annotated[dict[str, int], _merge_counts]
     repeated_question: bool

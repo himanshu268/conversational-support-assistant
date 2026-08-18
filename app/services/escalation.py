@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import random
 import string
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -40,9 +41,29 @@ HUMAN_CHANNELS = (
 )
 
 
+PRIORITY_ORDER = ("P3", "P2", "P1")
+
+
+def _priority_rank(priority: str) -> int:
+    return PRIORITY_ORDER.index(priority) if priority in PRIORITY_ORDER else 0
+
+
 def new_ticket_id() -> str:
     """Policy-defined format: SS-XXXXXXXX."""
     return "SS-" + "".join(random.choices(string.ascii_uppercase + string.digits, k=8))
+
+
+def _unique_ticket_id(db, attempts: int = 6) -> str:
+    """Ticket ids are random, and the column is unique - so check before insert."""
+    for _ in range(attempts):
+        candidate = new_ticket_id()
+        clash = db.execute(
+            select(Escalation.id).where(Escalation.ticket_id == candidate)
+        ).first()
+        if clash is None:
+            return candidate
+    # Astronomically unlikely; fall back to something that cannot collide.
+    return "SS-" + uuid.uuid4().hex[:8].upper()
 
 
 def classify_reason(
@@ -54,13 +75,24 @@ def classify_reason(
     frustration_threshold: int,
     repeated: bool,
     sentiment_label: str,
+    frustration_level: int = 0,
+    security_incident: bool = False,
 ) -> Optional[str]:
-    """First matching trigger wins; None means the bot should keep handling it."""
+    """First matching trigger wins; None means the bot should keep handling it.
+
+    `frustration_level` is this message's own score, and it is checked alongside
+    the running count on purpose. The router escalates a single message that is
+    already at the ceiling, and without this the reason fell through to
+    "knowledge_gap" - so a furious customer was told their problem "is not covered
+    by my support knowledge base", which is both wrong and insulting.
+    """
     if wants_human or intent == "HUMAN_HANDOFF":
         return "explicit_request"
-    if intent == "ACCOUNT_SECURITY" and sentiment_label in {"negative", "very_negative"}:
+    if security_incident or (
+        intent == "ACCOUNT_SECURITY" and sentiment_label in {"negative", "very_negative"}
+    ):
         return "fraud_or_compromise"
-    if frustration_events >= frustration_threshold:
+    if frustration_level >= 3 or frustration_events >= frustration_threshold:
         return "sustained_frustration"
     if repeated and not grounded:
         return "repeated_unresolved"
@@ -121,21 +153,45 @@ def create_escalation(
     """
     reason = reason if reason in ESCALATION_REASONS else DEFAULT_REASON
     priority, explanation, ack_target = ESCALATION_REASONS[reason]
-    ticket_id = new_ticket_id()
-    position = queue_position()
     transcript = build_transcript(session_id) or list(fallback_transcript or [])
 
     with session_scope() as db:
-        db.add(
-            Escalation(
-                ticket_id=ticket_id, session_id=session_id, user_id=user_id,
-                customer_id=customer_id, reason=reason, reason_detail=reason_detail,
-                priority=priority, intent=intent, sentiment=sentiment,
-                status="open", queue_position=position, transcript=transcript,
+        # A session that keeps tripping a trigger must not spawn a ticket per turn.
+        # Reuse the open one, refresh its transcript, and raise its priority if this
+        # turn is more severe than what it was opened for.
+        existing = db.execute(
+            select(Escalation)
+            .where(Escalation.session_id == session_id, Escalation.status == "open")
+            .order_by(Escalation.created_at.desc())
+        ).scalars().first()
+
+        if existing is not None:
+            existing.transcript = transcript
+            if _priority_rank(priority) > _priority_rank(existing.priority):
+                existing.priority, existing.reason = priority, reason
+                existing.reason_detail = reason_detail
+            ticket_id = existing.ticket_id
+            position = existing.queue_position or 1
+            priority = existing.priority
+            reason = existing.reason
+            _p, explanation, ack_target = ESCALATION_REASONS[reason]
+            created_at = existing.created_at
+            logger.info("reused open ticket=%s for session=%s (reason now %s)",
+                        ticket_id, session_id, reason)
+        else:
+            ticket_id = _unique_ticket_id(db)
+            position = queue_position()
+            created_at = None
+            db.add(
+                Escalation(
+                    ticket_id=ticket_id, session_id=session_id, user_id=user_id,
+                    customer_id=customer_id, reason=reason, reason_detail=reason_detail,
+                    priority=priority, intent=intent, sentiment=sentiment,
+                    status="open", queue_position=position, transcript=transcript,
+                )
             )
-        )
-    logger.info("escalated session=%s ticket=%s reason=%s priority=%s",
-                session_id, ticket_id, reason, priority)
+            logger.info("escalated session=%s ticket=%s reason=%s priority=%s",
+                        session_id, ticket_id, reason, priority)
 
     return {
         "ticket_id": ticket_id,
@@ -144,7 +200,7 @@ def create_escalation(
         "priority": priority,
         "ack_target": ack_target,
         "queue_position": position,
-        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "created_at": (created_at or datetime.now(timezone.utc)).isoformat(timespec="seconds"),
         "channels": list(HUMAN_CHANNELS),
         "transcript_turns": len(transcript),
     }

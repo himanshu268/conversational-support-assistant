@@ -23,7 +23,7 @@ from app.agent import prompts
 from app.agent.sentiment import analyze_sentiment
 from app.agent.state import TRACE_RESET, AgentState, ChatContext
 from app.config import get_settings
-from app.llm import LLMUnavailableError, get_chat_model, get_structured_model
+from app.llm import get_chat_model, get_structured_model
 from app.rag.retriever import format_context, get_retriever
 from app.services import escalation as esc_service
 from app.services import mock_crm
@@ -53,13 +53,19 @@ GREETING_RE = re.compile(
     r"^\s*(hi|hey|hello|yo|hiya|good\s*(morning|afternoon|evening)|namaste|greetings)"
     r"(\s+(there|team|guys|everyone|folks|all|aria|bot))?[\s!,.?]*$", re.I
 )
-# Allow a short trailing clause: "thanks, that helped" is a thank-you, not a query.
+# Leading filler ("ok thanks", "great, thanks") and a short trailing clause
+# ("thanks, that helped") are both still small talk. Without the filler group,
+# "ok thanks" fell through to retrieval and came back as an out-of-scope refusal.
+_FILLER = r"(?:ok(?:ay)?|alright|right|cool|great|perfect|awesome|nice|yeah|yep|yes|got it|sure)"
+
 GOODBYE_RE = re.compile(
-    r"^\s*(bye|goodbye|see ya|see you|that'?s all|nothing else|no that'?s it)"
+    rf"^\s*({_FILLER}[\s!,.]*)*"
+    r"(bye|goodbye|see ya|see you|that'?s all|that'?s it|nothing else|no that'?s it)"
     r"[\s!,.]*(thanks|thank you|for now|bye)?[\s!,.?]*$", re.I
 )
 THANKS_RE = re.compile(
-    r"^\s*(thanks|thank you|thankyou|thx|ty|cheers|appreciate it)"
+    rf"^\s*({_FILLER}[\s!,.]*)*"
+    r"(thanks|thank you|thankyou|thx|ty|cheers|appreciate it)"
     r"[\s!,.]*((a lot|so much|very much|mate|team)?[\s,]*"
     r"(that|this)?\s*(helped|helps|was helpful|is helpful|clarifies it|makes sense)?)?[\s!,.?]*$", re.I
 )
@@ -139,6 +145,28 @@ def looks_out_of_scope(text: str) -> bool:
 
 def looks_like_security_incident(text: str) -> bool:
     return any(r.search(text or "") for r in COMPROMISE_RE)
+
+
+# An explicit ask for help with no topic yet ("I need help with something",
+# "can you help me?") retrieves nothing, and refusing it as out-of-scope is wrong:
+# the customer is in exactly the right place, they just have not said what about.
+HELP_REQUEST_PATTERNS = (
+    r"\b(?:i )?need (?:some )?help\b",
+    r"\bcan you help\b",
+    r"\bcould you help\b",
+    r"\bhelp me\b",
+    r"\bi have (?:a|an) (?:problem|issue|question|complaint)\b",
+    r"\bi'?ve got (?:a|an) (?:problem|issue|question)\b",
+    r"\bsomething(?:'s| is) wrong\b",
+    r"\bi want to (?:ask|report|complain)\b",
+    r"\b(?:a )?quick question\b",
+    r"\bare you (?:there|able to help)\b",
+)
+HELP_REQUEST_RE = [re.compile(p, re.I) for p in HELP_REQUEST_PATTERNS]
+
+
+def asks_for_help(text: str) -> bool:
+    return any(r.search(text or "") for r in HELP_REQUEST_RE)
 
 
 def rule_based_analysis(question: str, history_intents: list[str]) -> TurnAnalysis:
@@ -263,7 +291,7 @@ def analyze(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, Any]:
             else:
                 logger.warning("LLM returned unknown intent %r - keeping rules",
                                llm_analysis.intent)
-        except (LLMUnavailableError, Exception) as exc:      # noqa: BLE001 - never fail a turn
+        except Exception as exc:      # noqa: BLE001 - a turn must never fail on this
             logger.warning("intent classification fell back to rules: %s", exc)
 
     if looks_out_of_scope(question) and not sentiment.wants_human:
@@ -277,6 +305,7 @@ def analyze(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, Any]:
         analysis.out_of_scope = False
 
     security_incident = looks_like_security_incident(question)
+    help_request = asks_for_help(question)
     if security_incident:
         analysis.intent = "ACCOUNT_SECURITY"
         analysis.out_of_scope = False
@@ -289,11 +318,16 @@ def analyze(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, Any]:
     prior_asks = (state.get("repeat_counts") or {}).get(key, 0)
     repeated = prior_asks >= 1
 
+    # Frustration accumulates, but it also has to cool down. Without decay a single
+    # bad patch left the counter above the escalation threshold for the rest of the
+    # session, so every later question - however calm - escalated again.
     frustration_events = int(state.get("frustration_events") or 0)
     if sentiment.frustration_level >= 1:
         frustration_events += 1
-    if repeated and sentiment.is_negative:
-        frustration_events += 1
+        if repeated and sentiment.is_negative:
+            frustration_events += 1
+    elif not sentiment.is_negative:
+        frustration_events = max(0, frustration_events - 1)
 
     # Attach the intent to the stored user message so later turns can inherit it.
     messages[-1].additional_kwargs["intent"] = analysis.intent
@@ -315,6 +349,7 @@ def analyze(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, Any]:
         "order_id": order_id,
         "sentiment": sentiment.as_dict(),
         "security_incident": security_incident,
+        "help_request": help_request,
         "frustration_events": frustration_events,
         "repeat_counts": {key: 1} if key else {},
         "repeated_question": repeated,
@@ -550,24 +585,47 @@ def _extractive_answer(state: AgentState) -> str:
 
 
 def clarify(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, Any]:
-    """On-topic but too vague to search: ask for the one missing thing."""
-    missing = "the specific order, product or topic they need help with"
+    """On-topic but too vague to search: ask for the one missing thing.
+
+    Also the landing place for an unhappy customer who has not said what is
+    actually wrong ("this is unacceptable"). Refusing those as out-of-scope was
+    the single worst response the assistant produced, so they come here instead
+    and get an acknowledgement before the question.
+    """
+    # Two phrasings of the same gap: one describes it to the model, one is spoken
+    # to the customer. Sharing a single third-person string produced
+    # "Could you tell me the topic they need help with?".
+    missing_for_model = "the specific order, product or topic they need help with"
+    missing_for_customer = "which order or topic this is about"
     if state.get("intent") == "ORDER_TRACKING" and not state.get("order_id"):
-        missing = "their order ID (format SS-2026-XXXXX), or which order they mean"
+        missing_for_model = "their order ID (format SS-2026-XXXXX), or which order they mean"
+        missing_for_customer = "your order ID (it looks like SS-2026-XXXXX), or which order you mean"
+
+    sentiment = state.get("sentiment") or {}
+    upset = sentiment.get("label") in {"negative", "very_negative"}
 
     text = None
     if settings.llm_available:
         try:
-            model = get_chat_model(temperature=0.1, max_tokens=120)
+            model = get_chat_model(temperature=0.1, max_tokens=140)
             text = model.invoke([HumanMessage(prompts.CLARIFY_PROMPT.format(
-                question=state.get("question", ""), missing=missing,
+                question=state.get("question", ""), missing=missing_for_model,
+                tone=(
+                    "The customer sounds upset. Open with one short sentence "
+                    "acknowledging that something has gone wrong, then ask. Do not "
+                    "apologise more than once and do not be effusive."
+                    if upset else
+                    "Keep it neutral and brief."
+                ),
             ))]).text.strip()
         except Exception as exc:                              # noqa: BLE001
             logger.warning("clarify LLM call failed: %s", exc)
 
     if not text:
-        text = (f"Could you tell me {missing}? Once I have that I can check the exact "
-                f"policy and status for you.")
+        opener = ("Sorry that this has gone wrong - I want to get it sorted. "
+                  if upset else "")
+        text = (f"{opener}Could you tell me {missing_for_customer}? Once I have that "
+                f"I can check the exact policy and status for you.")
 
     return {
         "answer": text, "answer_type": "clarify", "sources": [],
@@ -628,6 +686,8 @@ def escalate(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, Any]
         frustration_threshold=settings.frustration_escalation_threshold,
         repeated=bool(state.get("repeated_question")),
         sentiment_label=sentiment.get("label", "neutral"),
+        frustration_level=int(sentiment.get("frustration_level") or 0),
+        security_incident=bool(state.get("security_incident")),
     ) or esc_service.DEFAULT_REASON
 
     payload = esc_service.create_escalation(
@@ -710,6 +770,9 @@ def await_human(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, A
         "answer": reply_text,
         "answer_type": "handoff_reply",
         "awaiting_human": False,
+        # A person has now dealt with it: start the frustration count over, so the
+        # next ordinary question is not immediately escalated again.
+        "frustration_events": 0,
         "messages": [AIMessage(reply_text, additional_kwargs={
             "answer_type": "handoff_reply", "agent_name": agent_name,
         })],

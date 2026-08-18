@@ -11,7 +11,7 @@ help:
 	@echo "make api     - run the FastAPI backend (http://127.0.0.1:8000)"
 	@echo "make ui      - run the Streamlit frontend (needs the API running)"
 	@echo "make cli     - run the terminal client (no server needed)"
-	@echo "make test    - run the test suite (132 tests)"
+	@echo "make test    - run the test suite (175 tests)"
 	@echo "make eval    - run the behavioural evaluation"
 	@echo "make seed    - load demo conversations, feedback and a ticket"
 	@echo "make check   - data + index + tests + eval, end to end"

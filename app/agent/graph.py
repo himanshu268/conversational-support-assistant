@@ -44,7 +44,29 @@ from app.config import get_settings
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-_lock = threading.Lock()
+# One lock per conversation, not one for the whole process.
+#
+# The checkpointer (SqliteSaver) already guards its own writes with an internal
+# lock, so a global lock is not needed for storage safety - and holding one across
+# an LLM call would serialise every customer behind whoever is currently waiting on
+# the provider. What does need serialising is two concurrent turns on the *same*
+# thread, which would race the same checkpoint.
+_session_locks: dict[str, threading.Lock] = {}
+_session_locks_guard = threading.Lock()
+
+
+def _lock_for(session_id: str) -> threading.Lock:
+    with _session_locks_guard:
+        lock = _session_locks.get(session_id)
+        if lock is None:
+            lock = _session_locks[session_id] = threading.Lock()
+        # Bound the map so a long-lived process cannot accumulate a lock per
+        # session forever; only unheld locks are dropped.
+        if len(_session_locks) > 512:
+            for key, value in list(_session_locks.items()):
+                if key != session_id and not value.locked():
+                    del _session_locks[key]
+        return lock
 
 
 # ------------------------------------------------------------------ routing
@@ -94,12 +116,17 @@ def route_after_retrieve(
     if state.get("grounded"):
         return "generate"
 
-    # Nothing even close: not our topic. Redirect rather than raise a ticket for a
-    # question that was never about us.
+    upset = (state.get("sentiment") or {}).get("label") in {"negative", "very_negative"}
+    # Two ways a message can retrieve nothing and still obviously belong here: the
+    # customer is venting, or they have asked for help without saying what about.
+    # Both were being told the topic was "outside ShopSphere support", which is the
+    # worst answer the assistant can give to someone who came to the right place.
+    wants_help = upset or bool(state.get("help_request"))
+
     if float(state.get("top_score") or 0.0) < settings.out_of_scope_score_ceiling:
-        return "refuse"
+        return "clarify" if wants_help else "refuse"
     # Ours, but the message was too vague to match anything: ask before escalating.
-    if state.get("intent") == "UNCLEAR":
+    if state.get("intent") == "UNCLEAR" or wants_help:
         return "clarify"
     return "escalate"
 
@@ -182,8 +209,8 @@ def run_turn(
 
     app = get_app()
     config = thread_config(context.session_id)
-    # SQLite writes are serialised; one lock keeps concurrent sessions safe.
-    with _lock:
+    # Serialise turns within one conversation; different sessions run in parallel.
+    with _lock_for(context.session_id):
         return app.invoke(
             {"messages": [HumanMessage(message)]},
             config=config,
@@ -203,7 +230,7 @@ def resume_with_human_reply(
 
     app = get_app()
     ctx = context or ChatContext(session_id=session_id)
-    with _lock:
+    with _lock_for(session_id):
         return app.invoke(
             Command(resume={"message": agent_message, "agent_name": agent_name}),
             config=thread_config(session_id),
