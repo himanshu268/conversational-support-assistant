@@ -17,6 +17,9 @@ langgraph==1.2.11
 langgraph-checkpoint-sqlite==3.1.1
 
 # ---- Retrieval / embeddings ----
+# NB: sentence-transformers pulls in torch. On linux/amd64 the default PyPI wheel
+# drags the whole nvidia CUDA stack with it, so the Dockerfile installs a CPU-only
+# torch first (see the comment there). Nothing here needs a GPU.
 sentence-transformers==5.7.0
 faiss-cpu==1.15.0
 langchain-chroma==1.1.0

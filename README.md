@@ -579,6 +579,9 @@ means a provider outage degrades fluency, not grounding.
 
 ## Docker
 
+Full walkthrough, including what to click and what to expect:
+**[DOCKER.md](DOCKER.md)**.
+
 ```bash
 docker compose up --build          # the whole demo: API + chat UI on :8000
 ```

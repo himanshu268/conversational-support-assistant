@@ -415,6 +415,8 @@ to the ticket instead of answered.
 
 ## 12. Running it in Docker
 
+Step-by-step walkthrough with expected output: **[../DOCKER.md](../DOCKER.md)**.
+
 ```bash
 cp .env.example .env          # optional: add OPENAI_API_KEY or DEEPSEEK_API_KEY
 docker compose up --build     # http://localhost:8000

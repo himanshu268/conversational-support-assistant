@@ -26,9 +26,28 @@ RUN apt-get update \
 
 WORKDIR /build
 COPY requirements.txt .
-RUN python -m venv /opt/venv \
- && /opt/venv/bin/pip install --upgrade pip \
- && /opt/venv/bin/pip install -r requirements.txt
+
+RUN python -m venv /opt/venv && /opt/venv/bin/pip install --upgrade pip
+
+# CPU-only torch FIRST, from PyTorch's own index.
+#
+# This is the difference between a ~1.5 GB image and a ~6 GB one. The default PyPI
+# torch wheel for linux/amd64 is 900 MB and declares 15 nvidia-cu12 dependencies
+# (cuDNN, cuBLAS, NCCL and friends) worth several GB more - all of it for an
+# application that only ever runs a 22 MB sentence-transformer on the CPU.
+#
+# sentence-transformers requires torch>=1.11.0 with no upper bound, so installing the
+# CPU build here satisfies that constraint and the next step leaves it alone. Pinned
+# to the version everything was developed and tested against; wheels exist for both
+# x86_64 and aarch64, so this works on Apple Silicon too.
+RUN /opt/venv/bin/pip install \
+      --index-url https://download.pytorch.org/whl/cpu \
+      "torch==2.13.0+cpu"
+
+RUN /opt/venv/bin/pip install -r requirements.txt \
+ # Fail the build rather than ship a CUDA image if the resolver ever swaps torch out.
+ && /opt/venv/bin/python -c "import torch; assert '+cpu' in torch.__version__, \
+f'expected a CPU build, got {torch.__version__}'; print('torch', torch.__version__)"
 
 
 # ── stage 2: runtime ─────────────────────────────────────────────────────────
