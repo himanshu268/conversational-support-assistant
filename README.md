@@ -581,6 +581,7 @@ Editing the knowledge base: change the files in `data/raw/`, then
 
 ## Further reading
 
+- **[docs/SYSTEM_GUIDE.md](docs/SYSTEM_GUIDE.md)** — where every kind of data lives, real vs mock, all 28 endpoints, how the frontends use them, recommendations
 - **[docs/SAFETY.md](docs/SAFETY.md)** — grounding verification and the three injection layers, with the measurements
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — the graph, memory model, retrieval design, provider abstraction
 - **[docs/PROMPT_DESIGN.md](docs/PROMPT_DESIGN.md)** — the three grounding layers, prompt structure, determinism
