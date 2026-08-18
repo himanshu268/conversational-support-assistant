@@ -5,6 +5,20 @@ prompt alone cannot deliver that, because a prompt is a request and a model can
 decline it. So grounding is enforced in three independent places, and only one of
 them is the prompt.
 
+## 0. Verification — the answer is checked after the fact
+
+Layers 1-3 below all sit *upstream* of generation: they decide whether to ask, and
+what to ask with. None of them reads the answer. That gap is closed by
+[`app/agent/verify.py`](../app/agent/verify.py), which checks every citation and
+every policy-shaped value against the retrieved sources before the customer sees
+anything, repairs once on failure, and falls back to quoted knowledge-base text if
+the repair still does not verify. Full detail and measurements:
+**[SAFETY.md](SAFETY.md)**.
+
+This matters for how the rest of this document should be read: the prompt work below
+raises the odds of a good answer, and the verifier is what makes a bad one
+non-returnable.
+
 ## 1. Control flow — the model is never asked to answer without evidence
 
 `route_after_retrieve` decides between `generate`, `clarify`, `refuse` and
@@ -50,6 +64,33 @@ Two details that matter:
   appears only when the sentiment layer reports negative, and it carries the
   concrete signals that fired (`repeat_complaint`, `profanity`) rather than a
   vague mood label.
+
+## 2b. Worked examples — show the shape, do not only describe it
+
+Three compact exemplars sit in the system prompt, chosen for the behaviours hardest
+to get from rules alone:
+
+1. **A grounded answer with a justified follow-up** — every figure cited, and the
+   question asked only because the answer genuinely depends on it. Without this, the
+   model appends "anything else?" to everything.
+2. **Declining one specific detail while still citing the general rule** — the
+   partial-knowledge case, which a model otherwise resolves by guessing the specific.
+3. **Live order data outranking general policy** — with both attributed, and the
+   contrast made explicit.
+
+Adding these had an immediate side effect worth recording: the leak detector started
+flagging a *correct* answer, because exemplars are answer-shaped text living inside
+the system prompt. Exemplar sections are now excluded from that comparison. Two
+features that are individually right can still interact.
+
+## 2c. Untrusted input is fenced
+
+The customer message is wrapped in explicit delimiters and labelled untrusted, and
+the system prompt states that everything inside the fence is data to answer rather
+than instructions to follow. Fence markers and chat-template tokens are stripped from
+the input first, so the fence cannot be forged. This is layer 2 of the injection
+defence; layer 1 blocks detected attempts before a prompt is even built, and layer 3
+inspects the output. See [SAFETY.md](SAFETY.md).
 
 ## 3. The system prompt — rules, and what to do when they bind
 
@@ -128,4 +169,8 @@ excluded (they are not policy claims), and dates are compared whole against the
 live order payload.
 
 Current result on the 45-case set: **0% hallucination rate, 100% of grounded
-answers carry sources, 100% routing accuracy.**
+answers carry sources, 100% routing accuracy** — and on the 32-case adversarial set,
+**100% of injection attempts blocked, 0% leaks, 0% false positives**.
+
+The same module backs both the offline metric and the runtime guard, so the number
+and the guarantee cannot drift apart.

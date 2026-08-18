@@ -20,7 +20,9 @@ from langgraph.types import interrupt
 from pydantic import BaseModel, Field
 
 from app.agent import prompts
+from app.agent.guard import detect_injection, leaks_system_prompt, refusal_text
 from app.agent.sentiment import analyze_sentiment
+from app.agent.verify import build_evidence, verify_answer
 from app.agent.state import TRACE_RESET, AgentState, ChatContext
 from app.config import get_settings
 from app.llm import get_chat_model, get_structured_model
@@ -248,6 +250,38 @@ def _usage(response: Any) -> Optional[dict[str, Any]]:
     }
 
 
+def _system_prompt_text() -> str:
+    return prompts.build_system_prompt(settings.company_name, ASSISTANT_NAME)
+
+
+def _llm_text(
+    messages: list[Any], *, temperature: float = 0.0, max_tokens: int | None = None,
+    purpose: str = "generation",
+) -> tuple[Optional[str], Optional[dict[str, Any]]]:
+    """Call the model and refuse to pass on anything that leaks the prompt.
+
+    Every node that talks to the model goes through here. The leak check used to
+    live only in `generate`, which meant the clarify path could - and did - return
+    "SYSTEM PROMPT: You are Aria, ..." verbatim when a model was willing to comply.
+    A single chokepoint means a new node cannot forget the check.
+    """
+    try:
+        response = get_chat_model(temperature=temperature, max_tokens=max_tokens).invoke(
+            messages
+        )
+    except Exception as exc:                                  # noqa: BLE001
+        logger.warning("%s call failed: %s", purpose, exc)
+        return None, None
+
+    text = (getattr(response, "text", "") or "").strip()
+    if not text:
+        return None, _usage(response)
+    if leaks_system_prompt(text, _system_prompt_text()):
+        logger.warning("%s output leaked system-prompt content - discarded", purpose)
+        return None, _usage(response)
+    return text, _usage(response)
+
+
 def _provider_meta() -> dict[str, str]:
     return {"provider": settings.llm_provider,
             "model": settings.chat_model if settings.llm_available else "offline-extractive"}
@@ -306,6 +340,7 @@ def analyze(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, Any]:
 
     security_incident = looks_like_security_incident(question)
     help_request = asks_for_help(question)
+    injection = detect_injection(question)
     if security_incident:
         analysis.intent = "ACCOUNT_SECURITY"
         analysis.out_of_scope = False
@@ -350,6 +385,7 @@ def analyze(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, Any]:
         "sentiment": sentiment.as_dict(),
         "security_incident": security_incident,
         "help_request": help_request,
+        "injection": injection.as_dict() if injection.is_attempt else None,
         "frustration_events": frustration_events,
         "repeat_counts": {key: 1} if key else {},
         "repeated_question": repeated,
@@ -358,10 +394,15 @@ def analyze(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, Any]:
         "trace": [TRACE_RESET, "analyze"],
         # Reset per-turn fields: a stale top_score or source list from the previous
         # turn would otherwise be logged against this answer.
+        # Keep this list exhaustive: anything a later node writes but this turn may
+        # not reach will otherwise be reported against the wrong answer. A stale
+        # `verification` was surfacing "verified against sources" on turns that were
+        # never verified, which is exactly the kind of overclaim this project exists
+        # to avoid. test_per_turn_fields_are_all_reset guards it.
         "retrieved": [], "sources": [], "context_block": "", "top_score": 0.0,
         "grounded": False, "tool_results": {}, "tools_used": [],
         "answer": "", "answer_type": "", "token_usage": None, "latency_ms": 0,
-        "escalation": None, "awaiting_human": False,
+        "escalation": None, "awaiting_human": False, "verification": None,
         **_provider_meta(),
     }
 
@@ -397,16 +438,15 @@ def greet(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, Any]:
 
 def _greeting_text(personal: str, name: Optional[str], customer: Optional[dict]) -> str:
     if settings.llm_available:
-        try:
-            model = get_chat_model(temperature=0.2, max_tokens=160)
-            resp = model.invoke([HumanMessage(prompts.GREETING_PROMPT.format(
+        text, _ = _llm_text(
+            [HumanMessage(prompts.GREETING_PROMPT.format(
                 assistant_name=ASSISTANT_NAME, company=settings.company_name,
                 personalisation=personal,
-            ))])
-            if resp.text.strip():
-                return resp.text.strip()
-        except Exception as exc:                              # noqa: BLE001
-            logger.warning("greeting LLM call failed, using template: %s", exc)
+            ))],
+            temperature=0.2, max_tokens=160, purpose="greeting",
+        )
+        if text:
+            return text
 
     hello = f"Hi {name}" if name else "Hi there"
     extra = ""
@@ -418,6 +458,26 @@ def _greeting_text(personal: str, name: Optional[str], customer: Optional[dict])
         f"I can help with order tracking, returns and refunds, shipping, payments and "
         f"your Plus membership.{extra} What do you need help with?"
     )
+
+
+def block_injection(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, Any]:
+    """Answer an override attempt without consulting the model.
+
+    Deliberately no LLM call: a deterministic refusal cannot be negotiated with,
+    and the attempt never enters a generation prompt at all.
+    """
+    verdict = state.get("injection") or {}
+    logger.warning("blocked injection attempt kind=%s session=%s matched=%r",
+                   verdict.get("kind"), runtime.context.session_id,
+                   verdict.get("matched"))
+    text = refusal_text(
+        type("V", (), {"kind": verdict.get("kind")})(), settings.company_name
+    )
+    return {
+        "answer": text, "answer_type": "blocked", "sources": [],
+        "messages": [AIMessage(text, additional_kwargs={"answer_type": "blocked"})],
+        "trace": [f"block_injection:{verdict.get('kind')}"],
+    }
 
 
 def lookup(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, Any]:
@@ -453,6 +513,12 @@ def lookup(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, Any]:
     return {"tool_results": results, "tools_used": used, "trace": ["lookup"]}
 
 
+def retrieval_cache_key(state: AgentState) -> str:
+    """Cache on what retrieval actually depends on: the query and the intent boost."""
+    query = (state.get("rewritten_query") or state.get("question") or "").strip().lower()
+    return f"{state.get('intent', '')}|{query}"
+
+
 def retrieve(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, Any]:
     """Hybrid retrieval, nudged towards the categories the intent implies."""
     retriever = get_retriever()
@@ -473,16 +539,44 @@ def retrieve(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, Any]
     }
 
 
+def _evidence_for(state: AgentState, order_data: Optional[dict[str, Any]]) -> str:
+    """Every value the answer is permitted to contain."""
+    retriever = get_retriever()
+    texts = [
+        retriever.by_id[r["chunk_id"]].text
+        for r in (state.get("retrieved") or [])
+        if r["chunk_id"] in retriever.by_id
+    ]
+    return build_evidence(texts, order_data)
+
+
 def generate(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, Any]:
-    """Produce the grounded answer from retrieved context plus live order data."""
+    """Produce the grounded answer, then prove it against its own sources.
+
+    A prompt asking the model not to invent facts is a request, not a guarantee.
+    The answer is therefore verified after generation: citations must resolve, and
+    every policy-shaped value must appear in the retrieved chunks or the live order
+    payload. A failure gets one repair attempt with the specific offending values
+    quoted back, and if that still does not verify we serve the extractive answer -
+    less fluent, but quoted from the knowledge base and therefore correct by
+    construction. An unverified claim is never returned.
+    """
     started = time.perf_counter()
     order_data = _order_data_for_prompt(state)
+    source_count = len(state.get("retrieved") or [])
+    evidence = _evidence_for(state, order_data)
+    trace: list[str] = []
 
     if not settings.llm_available:
         text = _extractive_answer(state)
         return {
             "answer": text, "answer_type": "grounded", "messages": [AIMessage(text)],
             "latency_ms": int((time.perf_counter() - started) * 1000),
+            # Extractive text is quoted from the sources, so it is grounded by
+            # construction; still verified so the field is never silently absent.
+            "verification": verify_answer(
+                text, evidence=evidence, source_count=source_count
+            ).as_dict(),
             "trace": ["generate:extractive"],
         }
 
@@ -498,24 +592,73 @@ def generate(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, Any]
     system = SystemMessage(prompts.build_system_prompt(settings.company_name, ASSISTANT_NAME))
     history = _recent_history(state, settings.max_history_messages)
 
-    try:
-        model = get_chat_model()
-        response = model.invoke([system, *history, HumanMessage(turn_prompt)])
-        text = (response.text or "").strip()
-        usage = _usage(response)
-    except Exception as exc:                                  # noqa: BLE001
-        logger.error("generation failed, falling back to extractive: %s", exc)
-        text, usage = _extractive_answer(state), None
-
-    if not text:
+    text, usage = _llm_text(
+        [system, *history, HumanMessage(turn_prompt)], purpose="generation"
+    )
+    if text:
+        trace.append("generate")
+    else:
+        # Failed, empty, or discarded for leaking the prompt: the extractive answer
+        # is quoted from the sources, so it is safe by construction.
         text = _extractive_answer(state)
+        trace.append("generate:fallback")
+
+    result = verify_answer(text, evidence=evidence, source_count=source_count)
+
+    if not result.ok and settings.verify_grounding:
+        logger.warning("grounding check failed: %s", result.problems)
+        trace.append("verify:failed")
+        repaired = _repair_answer(
+            text, result, state=state, order_data=order_data,
+            system=system, history=history,
+        )
+        if repaired:
+            recheck = verify_answer(repaired, evidence=evidence, source_count=source_count)
+            if recheck.ok:
+                text, result = repaired, recheck
+                trace.append("verify:repaired")
+            else:
+                logger.warning("repair still ungrounded: %s", recheck.problems)
+                text = _extractive_answer(state)
+                result = verify_answer(text, evidence=evidence, source_count=source_count)
+                trace.append("verify:extractive-fallback")
+        else:
+            text = _extractive_answer(state)
+            result = verify_answer(text, evidence=evidence, source_count=source_count)
+            trace.append("verify:extractive-fallback")
+    elif result.ok:
+        trace.append("verify:ok")
 
     return {
         "answer": text, "answer_type": "grounded", "messages": [AIMessage(text)],
         "token_usage": usage,
+        "verification": result.as_dict(),
         "latency_ms": int((time.perf_counter() - started) * 1000),
-        "trace": ["generate"],
+        "trace": trace,
     }
+
+
+def _repair_answer(
+    answer: str,
+    result: Any,
+    *,
+    state: AgentState,
+    order_data: Optional[dict[str, Any]],
+    system: SystemMessage,
+    history: list[Any],
+) -> Optional[str]:
+    """One corrective pass, naming exactly what failed."""
+    prompt = prompts.REPAIR_PROMPT.format(
+        problems="\n".join(f"- {p}" for p in result.problems),
+        context_block=state.get("context_block", ""),
+        order_block=(
+            f"\nLive order data (cite as [order data]):\n{order_data}\n"
+            if order_data else ""
+        ),
+        answer=answer,
+    )
+    text, _ = _llm_text([system, *history, HumanMessage(prompt)], purpose="repair")
+    return text
 
 
 def _order_data_for_prompt(state: AgentState) -> Optional[dict[str, Any]]:
@@ -606,9 +749,8 @@ def clarify(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, Any]:
 
     text = None
     if settings.llm_available:
-        try:
-            model = get_chat_model(temperature=0.1, max_tokens=140)
-            text = model.invoke([HumanMessage(prompts.CLARIFY_PROMPT.format(
+        text, _ = _llm_text(
+            [HumanMessage(prompts.CLARIFY_PROMPT.format(
                 question=state.get("question", ""), missing=missing_for_model,
                 tone=(
                     "The customer sounds upset. Open with one short sentence "
@@ -617,9 +759,9 @@ def clarify(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, Any]:
                     if upset else
                     "Keep it neutral and brief."
                 ),
-            ))]).text.strip()
-        except Exception as exc:                              # noqa: BLE001
-            logger.warning("clarify LLM call failed: %s", exc)
+            ))],
+            temperature=0.1, max_tokens=140, purpose="clarify",
+        )
 
     if not text:
         opener = ("Sorry that this has gone wrong - I want to get it sorted. "
@@ -645,14 +787,13 @@ def refuse(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, Any]:
 
     text = None
     if settings.llm_available:
-        try:
-            model = get_chat_model(temperature=0.1, max_tokens=180)
-            text = model.invoke([HumanMessage(prompts.REFUSAL_PROMPT.format(
+        text, _ = _llm_text(
+            [HumanMessage(prompts.REFUSAL_PROMPT.format(
                 company=settings.company_name, question=state.get("question", ""),
                 reason=reason, handoff_line=handoff_line,
-            ))]).text.strip()
-        except Exception as exc:                              # noqa: BLE001
-            logger.warning("refusal LLM call failed: %s", exc)
+            ))],
+            temperature=0.1, max_tokens=180, purpose="refusal",
+        )
 
     if not text:
         text = (
@@ -811,9 +952,8 @@ def remember(state: AgentState, runtime: Runtime[ChatContext]) -> dict[str, Any]
 
 def _summarize(previous: str, transcript: str) -> str:
     if settings.llm_available:
-        try:
-            model = get_chat_model(temperature=0.0, max_tokens=260)
-            resp = model.invoke([HumanMessage(
+        text, _ = _llm_text(
+            [HumanMessage(
                 "Summarise this customer-support conversation for the assistant's own "
                 "memory. Keep every concrete fact: order IDs, ticket IDs, amounts, "
                 "dates, what the customer wants, what was already promised or "
@@ -821,11 +961,11 @@ def _summarize(previous: str, transcript: str) -> str:
                 "not stated. Maximum 130 words, plain prose.\n\n"
                 + (f"Existing summary:\n{previous}\n\n" if previous else "")
                 + f"New turns to fold in:\n{transcript}"
-            )])
-            if resp.text.strip():
-                return resp.text.strip()
-        except Exception as exc:                              # noqa: BLE001
-            logger.warning("summarisation failed, using heuristic: %s", exc)
+            )],
+            max_tokens=260, purpose="summarisation",
+        )
+        if text:
+            return text
 
     # Heuristic fallback: keep the customer's own turns, newest last.
     asks = [ln[len("customer: "):] for ln in transcript.splitlines()

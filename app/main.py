@@ -20,6 +20,7 @@ from app.api import (
     routes_chat,
     routes_crm,
     routes_feedback,
+    routes_stream,
 )
 from app.config import get_settings
 from app.db import init_db
@@ -41,6 +42,11 @@ async def lifespan(_app: FastAPI):
     """Warm everything up at boot so the first customer message is not slow."""
     init_db()
     logger.info("provider config: %s", settings.describe())
+    if settings.apply_tracing():
+        logger.info("LangSmith tracing enabled, project=%s", settings.langsmith_project)
+    elif settings.tracing_enabled:
+        logger.warning("TRACING_ENABLED is set but LANGSMITH_API_KEY is missing - "
+                       "tracing is off")
     try:
         from app.rag.retriever import get_retriever
 
@@ -95,6 +101,7 @@ if _wildcard_cors and settings.environment == "production":
 
 app.include_router(routes_auth.router, prefix=API_PREFIX)
 app.include_router(routes_chat.router, prefix=API_PREFIX)
+app.include_router(routes_stream.router, prefix=API_PREFIX)
 app.include_router(routes_feedback.router, prefix=API_PREFIX)
 app.include_router(routes_crm.router, prefix=API_PREFIX)
 app.include_router(routes_admin.router, prefix=API_PREFIX)

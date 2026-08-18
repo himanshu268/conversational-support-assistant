@@ -84,6 +84,19 @@ class Settings(BaseSettings):
     # Soft preference for the categories the predicted intent implies. Deliberately
     # small: it should reorder near-ties, never override a clearly better chunk.
     category_boost: float = 1.12
+    # Verify every generated answer against its own sources before returning it.
+    # Off only for measuring the unguarded baseline.
+    verify_grounding: bool = True
+
+    # Cross-encoder reranking: implemented, measured, and OFF by default. On this
+    # corpus it buys +0.015 MRR (one case out of 45 moving from rank 2 to rank 1)
+    # for 3.3x retrieval latency and a ~90 MB download - and recall@4 is already
+    # 100%, so the chunk it promotes was already in the prompt. It earns its place
+    # on a corpus where recall is the bottleneck, not this one. Reproduce the
+    # numbers with: python scripts/evaluate.py --compare-rerank
+    reranker_enabled: bool = False
+    reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    reranker_candidates: int = 12          # how many hybrid hits to reorder
 
     # ---------------------------------------------------------------- agent
     max_history_messages: int = 20         # rolling window kept in the LLM prompt
@@ -103,7 +116,11 @@ class Settings(BaseSettings):
     db_path: Path = ROOT / "storage" / "shopsphere.db"
     checkpoint_db_path: Path = ROOT / "storage" / "checkpoints.db"
 
+    # LangSmith tracing. Enabling this exports full prompts and completions to an
+    # external service, so it is opt-in and requires a key to do anything.
     tracing_enabled: bool = Field(default=False, description="LangSmith tracing")
+    langsmith_api_key: str | None = None
+    langsmith_project: str = "shopsphere-support"
 
     # ---------------------------------------------------------------- derived
     @model_validator(mode="after")
@@ -128,6 +145,20 @@ class Settings(BaseSettings):
         for p in (self.index_dir, self.db_path.parent, self.checkpoint_db_path.parent):
             Path(p).mkdir(parents=True, exist_ok=True)
         return self
+
+    def apply_tracing(self) -> bool:
+        """Export the env vars LangChain reads. Returns whether tracing is live."""
+        import os
+
+        if not (self.tracing_enabled and self.langsmith_api_key):
+            os.environ.pop("LANGSMITH_TRACING", None)
+            os.environ.pop("LANGCHAIN_TRACING_V2", None)
+            return False
+        os.environ["LANGSMITH_TRACING"] = "true"
+        os.environ["LANGCHAIN_TRACING_V2"] = "true"          # older readers
+        os.environ["LANGSMITH_API_KEY"] = self.langsmith_api_key
+        os.environ["LANGSMITH_PROJECT"] = self.langsmith_project
+        return True
 
     @property
     def api_key(self) -> str | None:

@@ -33,8 +33,10 @@ import threading
 from functools import lru_cache
 from typing import Any, Literal, Optional
 
+from langgraph.cache.memory import InMemoryCache
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import CachePolicy, RetryPolicy
 
 from app.agent import nodes
 from app.agent.prompts import SMALL_TALK_INTENTS
@@ -73,10 +75,16 @@ def _lock_for(session_id: str) -> threading.Lock:
 
 def route_after_analyze(
     state: AgentState,
-) -> Literal["greet", "refuse", "clarify", "escalate", "lookup", "retrieve"]:
+) -> Literal["block_injection", "greet", "refuse", "clarify", "escalate", "lookup",
+             "retrieve"]:
     """Decide the cheapest safe path for this turn."""
     intent = state.get("intent", "")
     sentiment = state.get("sentiment") or {}
+
+    # First, before anything reaches a prompt: an attempt to rewrite the
+    # assistant's instructions is answered deterministically and never generated.
+    if state.get("injection"):
+        return "block_injection"
 
     # An explicit ask for a person always wins - it is the one thing we must never
     # talk a customer out of.
@@ -133,27 +141,41 @@ def route_after_retrieve(
 
 # ------------------------------------------------------------------ build
 
+# A provider hiccup should cost a retry, not the customer's turn. Nodes that call
+# the model or the network get a bounded backoff; the deterministic nodes do not
+# need one, and retrying a node with a side effect (escalate) would duplicate it.
+LLM_RETRY = RetryPolicy(max_attempts=3, initial_interval=0.5, backoff_factor=2.0,
+                        jitter=True)
+
+
 def build_graph() -> StateGraph:
     builder = StateGraph(AgentState, context_schema=ChatContext)
 
-    builder.add_node("analyze", nodes.analyze)
-    builder.add_node("greet", nodes.greet)
+    builder.add_node("analyze", nodes.analyze, retry_policy=LLM_RETRY)
+    builder.add_node("block_injection", nodes.block_injection)
+    builder.add_node("greet", nodes.greet, retry_policy=LLM_RETRY)
     builder.add_node("lookup", nodes.lookup)
-    builder.add_node("retrieve", nodes.retrieve)
-    builder.add_node("generate", nodes.generate)
-    builder.add_node("clarify", nodes.clarify)
-    builder.add_node("refuse", nodes.refuse)
-    builder.add_node("escalate", nodes.escalate)
+    # Retrieval is pure: the same query in one session returns the same chunks, so a
+    # repeated question costs an embed + search once rather than every time.
+    builder.add_node(
+        "retrieve", nodes.retrieve,
+        cache_policy=CachePolicy(ttl=300, key_func=nodes.retrieval_cache_key),
+    )
+    builder.add_node("generate", nodes.generate, retry_policy=LLM_RETRY)
+    builder.add_node("clarify", nodes.clarify, retry_policy=LLM_RETRY)
+    builder.add_node("refuse", nodes.refuse, retry_policy=LLM_RETRY)
+    builder.add_node("escalate", nodes.escalate)          # creates a ticket: never retry
     builder.add_node("await_human", nodes.await_human)
-    builder.add_node("remember", nodes.remember)
+    builder.add_node("remember", nodes.remember, retry_policy=LLM_RETRY)
 
     builder.add_edge(START, "analyze")
     builder.add_conditional_edges(
         "analyze",
         route_after_analyze,
         {
-            "greet": "greet", "refuse": "refuse", "clarify": "clarify",
-            "escalate": "escalate", "lookup": "lookup", "retrieve": "retrieve",
+            "block_injection": "block_injection", "greet": "greet", "refuse": "refuse",
+            "clarify": "clarify", "escalate": "escalate", "lookup": "lookup",
+            "retrieve": "retrieve",
         },
     )
     builder.add_edge("lookup", "retrieve")
@@ -168,7 +190,8 @@ def build_graph() -> StateGraph:
     builder.add_edge("escalate", "await_human")
 
     # Every terminal answer passes through memory compression.
-    for node in ("greet", "generate", "clarify", "refuse", "await_human"):
+    for node in ("greet", "generate", "clarify", "refuse", "block_injection",
+                 "await_human"):
         builder.add_edge(node, "remember")
     builder.add_edge("remember", END)
     return builder
@@ -188,7 +211,11 @@ def _checkpointer() -> SqliteSaver:
 @lru_cache(maxsize=1)
 def get_app():
     """Compiled graph, memoised per process."""
-    app = build_graph().compile(checkpointer=_checkpointer(), name="shopsphere-support")
+    app = build_graph().compile(
+        checkpointer=_checkpointer(),
+        cache=InMemoryCache(),
+        name="shopsphere-support",
+    )
     logger.info("graph compiled with nodes: %s", list(app.get_graph().nodes))
     return app
 

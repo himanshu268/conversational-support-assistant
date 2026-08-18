@@ -3,7 +3,7 @@
 #   ./run.sh              start the API (sets everything up first)
 #   ./run.sh ui           start the Streamlit frontend
 #   ./run.sh cli          start the terminal client
-#   ./run.sh test         run the test suite (175 tests)
+#   ./run.sh test         run the test suite (256 tests)
 #   ./run.sh eval         run the behavioural evaluation
 set -euo pipefail
 cd "$(dirname "$0")"

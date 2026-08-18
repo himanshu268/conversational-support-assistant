@@ -100,6 +100,9 @@ class MessageLog(Base):
     grounded: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     top_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     sources: Mapped[Optional[list[Any]]] = mapped_column(JSON, nullable=True)
+    # Runtime grounding-check outcome, so an audit can show every answer was verified.
+    verification: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    verified: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True, index=True)
     tools_used: Mapped[Optional[list[Any]]] = mapped_column(JSON, nullable=True)
     latency_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     token_usage: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)

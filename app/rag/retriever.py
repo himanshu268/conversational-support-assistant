@@ -88,6 +88,7 @@ class RetrievedChunk:
     dense_score: float    # exact cosine similarity
     sparse_score: float   # raw BM25
     last_updated: str = ""
+    rerank_score: float = 0.0   # cross-encoder, 0 when reranking is off
 
     def as_source(self) -> dict[str, Any]:
         """Compact form stored in logs and returned to the client."""
@@ -194,6 +195,7 @@ class HybridRetriever:
         candidates: Optional[int] = None,
         categories: Optional[Iterable[str]] = None,
         boost_categories: Optional[Iterable[str]] = None,
+        rerank: Optional[bool] = None,
     ) -> list[RetrievedChunk]:
         """Retrieve and fuse.
 
@@ -205,7 +207,11 @@ class HybridRetriever:
         preferring the likely topic.
         """
         top_k = top_k or settings.retrieval_top_k
-        candidates = candidates or settings.retrieval_candidates
+        use_rerank = settings.reranker_enabled if rerank is None else rerank
+        candidates = candidates or (
+            max(settings.retrieval_candidates, settings.reranker_candidates)
+            if use_rerank else settings.retrieval_candidates
+        )
         if not query.strip():
             return []
 
@@ -243,6 +249,12 @@ class HybridRetriever:
                 )
             )
         results.sort(key=lambda r: r.score, reverse=True)
+
+        if use_rerank:
+            from app.rag.rerank import rerank as cross_encode
+
+            return cross_encode(query, results[: settings.reranker_candidates],
+                                top_k=top_k)
         return results[:top_k]
 
     def is_grounded(self, results: list[RetrievedChunk]) -> bool:

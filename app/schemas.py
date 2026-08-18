@@ -86,6 +86,28 @@ class EscalationOut(BaseModel):
     transcript_turns: int = 0
 
 
+class VerificationOut(BaseModel):
+    """Result of the runtime grounding check on this answer."""
+
+    ok: bool
+    has_citations: bool = False
+    cited_sources: list[int] = Field(default_factory=list)
+    invalid_citations: list[int] = Field(default_factory=list)
+    unsupported_numbers: list[str] = Field(default_factory=list)
+    unsupported_ranges: list[str] = Field(default_factory=list)
+    unsupported_dates: list[str] = Field(default_factory=list)
+    problems: list[str] = Field(default_factory=list)
+
+
+class InjectionOut(BaseModel):
+    """Set when the turn was a detected prompt-injection attempt."""
+
+    is_attempt: bool
+    kind: Optional[str] = None
+    label: str = ""
+    matched: str = ""
+
+
 class ChatResponse(BaseModel):
     session_id: str
     message_id: str = Field(description="use this id to submit feedback")
@@ -97,6 +119,13 @@ class ChatResponse(BaseModel):
     top_score: float
     sources: list[SourceOut] = Field(default_factory=list)
     sentiment: Optional[SentimentOut] = None
+    verification: Optional[VerificationOut] = Field(
+        default=None,
+        description="runtime grounding check; ok=false answers are never returned",
+    )
+    injection: Optional[InjectionOut] = Field(
+        default=None, description="present when an injection attempt was blocked"
+    )
     escalated: bool = False
     awaiting_human: bool = False
     escalation: Optional[EscalationOut] = None
@@ -131,6 +160,7 @@ class MessageOut(BaseModel):
     grounded: Optional[bool] = None
     top_score: Optional[float] = None
     sources: Optional[list[Any]] = None
+    verification: Optional[dict[str, Any]] = None
     tools_used: Optional[list[Any]] = None
     latency_ms: Optional[int] = None
     provider: Optional[str] = None

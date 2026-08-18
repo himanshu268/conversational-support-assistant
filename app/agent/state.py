@@ -59,6 +59,7 @@ class AgentState(TypedDict, total=False):
     sentiment: dict[str, Any]
     security_incident: bool                       # suspected fraud / account compromise
     help_request: bool                            # asked for help without naming a topic
+    injection: Optional[dict[str, Any]]           # detected prompt-injection attempt
     frustration_events: int                       # running total for the session
     repeat_counts: Annotated[dict[str, int], _merge_counts]
     repeated_question: bool
@@ -80,6 +81,7 @@ class AgentState(TypedDict, total=False):
     answer: str
     answer_type: str            # greeting|grounded|clarify|refusal|escalation|handoff_reply
     sources: list[dict[str, Any]]
+    verification: Optional[dict[str, Any]]     # runtime grounding-check result
     escalated: bool
     escalation: Optional[dict[str, Any]]
     awaiting_human: bool
@@ -106,5 +108,6 @@ class ChatContext:
 
 
 ANSWER_TYPES = (
-    "greeting", "grounded", "clarify", "refusal", "escalation", "handoff_reply", "error"
+    "greeting", "grounded", "clarify", "refusal", "escalation", "handoff_reply",
+    "blocked", "error",
 )

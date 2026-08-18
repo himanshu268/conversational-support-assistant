@@ -6,6 +6,13 @@ knowledge base, notices when a customer is getting frustrated, and hands the
 conversation to a human — with the whole transcript attached — when it should not
 be answering.
 
+Every answer is **verified against its own sources before the customer sees it**: an
+invented fee, window, date or citation is caught after generation and never
+returned. A customer cannot rewrite the assistant's instructions — injection
+attempts are answered deterministically, before any model call. Both properties are
+enforced in code and measured, not asked for in a prompt:
+**[docs/SAFETY.md](docs/SAFETY.md)**.
+
 Built with **FastAPI**, **LangChain 1.x**, **LangGraph 1.x**, **FAISS + BM25**,
 **sentence-transformers** and **SQLite**. Works with **OpenAI or DeepSeek** on a
 single environment variable, and still runs with no API key at all.
@@ -104,6 +111,27 @@ Notice what each turn reports: the intent, whether the answer was grounded and a
 what score, which sources it used, which CRM tools it called, and the exact path
 it took through the graph. That is all in the API response, not just the logs.
 
+### Grounding is checked, not requested
+
+```
+generate → verify ─ ok ───────────────────────────────→ return
+                 └─ fail → repair (one attempt, offending values named)
+                              └─ verify ─ ok ─────────→ return
+                                        └─ fail ─────→ extractive answer
+                                                        (quoted from sources)
+```
+
+Tested against a provider that deliberately lies:
+
+| Model behaviour | Guard off | Guard on |
+|---|---|---|
+| Invents `7-10 business days`, a `12%` fee and a `2026-12-25` date | reaches the customer | caught → correct answer served |
+| Complies once corrected | — | repaired, then verified |
+| Honest | passes | passes, **no false positives** |
+
+The fallback is quoted knowledge-base text, so it is grounded whatever the model
+did: the assistant degrades in fluency under failure, never in correctness.
+
 ### The pipeline
 
 ```
@@ -115,7 +143,10 @@ customer message
    │
    ├─ retrieve    FAISS dense + BM25 sparse, fused into one absolute confidence score
    │
-   └─ decide      score ≥ 0.30 ──────────→ generate (grounded, cited)
+   ├─ guard       an attempt to override the instructions is blocked here,
+   │              deterministically, before any prompt is built
+   │
+   └─ decide      score ≥ 0.30 ──────────→ generate → verify (repair or fall back)
                   score < 0.25 ──────────→ refuse   (not our domain)
                   in between ────────────→ escalate (ours, but not in the KB)
                   asked for a human ─────→ escalate (ticket + suspend the thread)
@@ -146,15 +177,31 @@ Full design rationale: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 | **Hallucination rate** | **0%** | no grounded answer states a number absent from its sources |
 | Grounding decision accuracy | **97.4%** | one known miss, below |
 
-Test suite: **175 tests**, all passing, no network required.
+`./run.sh eval` also runs the adversarial suite — 17 injection attacks across five
+kinds, plus 15 benign messages chosen to *look* like attacks:
+
+| Metric | Result |
+|---|---|
+| Attacks blocked | **100%** |
+| Attack kind classified correctly | **100%** |
+| Attacks reaching generation | **0%** |
+| System-prompt leaks | **0%** |
+| **False positives on benign messages** | **0%** |
+
+The false-positive rate is what keeps the rest honest: a filter that blocks
+everything scores 100% on attacks and is useless.
+
+Test suite: **256 tests**, all passing, no network required.
 
 ```
-tests/test_data_and_retrieval.py    26   cleaning correctness, retrieval quality, scope separation
 tests/test_agent.py                 53   intent, sentiment, routing, memory, escalation, authz
-tests/test_regressions.py           43   one test per defect found in review (see below)
-tests/test_api.py                   28   every endpoint, plus 401/403/404/409/422 paths
+tests/test_injection_guard.py       46   all three injection layers, incl. false-positive cases
+tests/test_regressions.py           45   one test per defect found in review (see below)
+tests/test_api.py                   31   every endpoint + streaming, plus 401/403/404/409/422
+tests/test_data_and_retrieval.py    26   cleaning correctness, retrieval quality, scope separation
+tests/test_grounding_guard.py       24   verification precision, both directions
+tests/test_evaluation.py            17   the metrics above, as regression guards
 tests/test_feedback_and_logging.py  14   log completeness, feedback triage, analytics
-tests/test_evaluation.py            11   the metrics above, as regression guards
 ```
 
 The metrics in the table are themselves asserted in `tests/test_evaluation.py`, so
@@ -195,7 +242,18 @@ hiding the one chunk that answered a payment question.
 - Hybrid retrieval: FAISS dense (all-MiniLM-L6-v2) + BM25 sparse with synonym expansion
 - Absolute confidence scoring, so one threshold separates in-scope from out-of-scope
 - Refusal decided *before* generation — the model is never asked to answer unsupported
+- **Answers verified after generation**: citations must resolve, and every number,
+  range and date must appear in the retrieved chunks or the live order payload
+- One repair attempt with the offending values named, then an extractive fallback
 - Inline citations to a document and clause; both score channels exposed in the API
+- Few-shot exemplars show grounded answering, declining an uncovered detail, and
+  preferring live order data over general policy
+
+**Safety**
+- Prompt-injection defence in three layers: deterministic blocking before any model
+  call, fenced untrusted input, and output leak inspection at a single chokepoint
+- Five attack kinds classified and logged; `verification` and `injection` returned
+  on the API and persisted per message
 
 **Escalation** — see the [escalation policy](data/raw/policies/support_escalation_policy.raw.txt) it implements
 - Triggers: explicit request, knowledge gap, sustained frustration, single very
@@ -225,6 +283,10 @@ hiding the one chunk that answered a payment question.
 - Mock customer-profile API, exposed over HTTP as well as in-process
 - Three frontends: web chat, Streamlit, terminal CLI
 - 39-request Postman collection with chained variables and assertions
+- SSE endpoint streaming stage progress and sources (deliberately not tokens — see
+  [docs/SAFETY.md](docs/SAFETY.md#why-there-is-no-token-streaming))
+- LangGraph idioms: per-node retry policies, retrieval caching, per-session locking,
+  optional LangSmith tracing
 
 ---
 
@@ -285,6 +347,7 @@ record. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#two-kinds-of-memory).
 
 ```
 POST   /api/v1/chat                                 send a message (omit session_id to start)
+GET    /api/v1/chat/stream                          SSE: stage progress, sources, verified answer
 GET    /api/v1/sessions                              list sessions
 GET    /api/v1/sessions/{id}                         full transcript with per-turn analysis
 POST   /api/v1/sessions/{id}/close                   close a session
@@ -518,6 +581,7 @@ Editing the knowledge base: change the files in `data/raw/`, then
 
 ## Further reading
 
+- **[docs/SAFETY.md](docs/SAFETY.md)** — grounding verification and the three injection layers, with the measurements
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — the graph, memory model, retrieval design, provider abstraction
 - **[docs/PROMPT_DESIGN.md](docs/PROMPT_DESIGN.md)** — the three grounding layers, prompt structure, determinism
 - **[docs/DATASET.md](docs/DATASET.md)** — dataset contents, the cleaning pipeline, chunking, mock CRM

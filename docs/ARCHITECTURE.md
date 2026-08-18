@@ -64,10 +64,11 @@ Live version: `GET /api/v1/graph`.
 
 | Node | Responsibility |
 |---|---|
-| `analyze` | Classify intent, score sentiment and frustration, resolve the follow-up into a standalone query, extract an order id, load the CRM profile, reset per-turn state |
+| `analyze` | Classify intent, score sentiment and frustration, detect injection and security incidents, resolve the follow-up into a standalone query, extract an order id, load the CRM profile, reset per-turn state |
+| `block_injection` | Answer an instruction-override attempt deterministically, with no model call ([SAFETY.md](SAFETY.md)) |
 | `lookup` | Call the CRM/OMS tools for this customer's real order and refund status |
 | `retrieve` | Hybrid FAISS + BM25 retrieval, nudged toward the intent's categories, and decide whether the evidence is sufficient |
-| `generate` | Produce the answer from retrieved context plus live order data, with citations |
+| `generate` | Produce the answer, verify it against its own sources, repair once if it fails, else fall back to extractive |
 | `clarify` | Ask for the one missing detail when the message is ours but too vague to match |
 | `refuse` | Decline out-of-scope questions explicitly, redirect, offer a human |
 | `escalate` | Create the ticket, attach the transcript, tell the customer what happens next |
@@ -78,6 +79,8 @@ Live version: `GET /api/v1/graph`.
 
 From `analyze`, in priority order:
 
+0. A detected prompt-injection attempt → `block_injection`. First, because the
+   attempt must not reach a prompt at all.
 1. Explicit request for a person, or `frustration_level == 3` on this message, or
    cumulative frustration at the threshold → `escalate`
 2. Greeting / thanks / goodbye → `greet`
@@ -96,7 +99,8 @@ From `retrieve`:
 |---|---|---|
 | Suspected account compromise | `escalate` | Escalation policy §3(f): a specialist handles it even when the KB has an answer. The handoff still leads with the immediate protective steps. |
 | `top_score ≥ 0.30` | `generate` | Enough evidence to answer |
-| `top_score < 0.25` | `refuse` | Not about us at all |
+| `top_score < 0.25`, and the customer is neither upset nor asking for help | `refuse` | Not about us at all |
+| `top_score < 0.25`, but the customer is upset or asked for help | `clarify` | They are in the right place and simply have not said what about — telling them it is "outside our support" is the worst available answer |
 | Otherwise, intent `UNCLEAR` | `clarify` | Ours, but too vague — ask before escalating |
 | Otherwise | `escalate` | Ours, but the KB does not cover it → a human should |
 
@@ -149,6 +153,57 @@ Exact cosine for every candidate comes from reconstructing the FAISS vectors onc
 at startup into a normalised matrix. FAISS still does the ANN candidate search;
 the matrix exists because a top-k search cannot score a chunk that only BM25
 surfaced, and at this corpus size the whole matrix is a few hundred KB.
+
+## LangGraph configuration
+
+| Feature | Where, and why |
+|---|---|
+| `RetryPolicy` | On every node that calls the model (3 attempts, exponential backoff, jitter). A provider hiccup should cost a retry, not the customer's turn. Deliberately **not** on `escalate`: retrying a node that creates a ticket duplicates it. |
+| `CachePolicy` | On `retrieve`, keyed on intent + rewritten query, 300 s TTL. Retrieval is pure, so a repeated question costs one embed + search rather than every time. |
+| `SqliteSaver` | Per-session checkpointing, which is what makes suspend/resume work across requests. |
+| `interrupt()` | The human handoff. Side effects live in the preceding node, because an interrupting node re-runs from the top on resume. |
+| Per-session locks | `SqliteSaver` already guards its own writes, so one global lock bought nothing and queued every customer behind whoever was waiting on the provider. Locking per conversation preserves the invariant that matters and measured 4.1x concurrent throughput. |
+| LangSmith tracing | Opt-in via `TRACING_ENABLED` + `LANGSMITH_API_KEY`. Off by default because enabling it exports full prompts and customer messages to a third party. |
+
+## Reranking: measured, then declined
+
+A cross-encoder reranker (`cross-encoder/ms-marco-MiniLM-L-6-v2`) is implemented in
+[`app/rag/rerank.py`](../app/rag/rerank.py) and **off by default**, because the
+measurement did not justify the cost:
+
+```
+python scripts/evaluate.py --compare-rerank
+
+  metric                     hybrid    +rerank   delta
+  recall@k                   1.0000     1.0000   +0.0000
+  MRR                        0.9853     1.0000   +0.0147
+  grounding accuracy         0.9744     0.9744   +0.0000
+  cases whose expected-chunk rank changed: 1
+```
+
+One case out of 45 moved from rank 2 to rank 1, for **3.3x retrieval latency**
+(11.4 ms → 37.8 ms) and a 90 MB model download. Recall@4 is already 100%, so the
+chunk it promotes was already in the prompt the model read. It would earn its place
+on a corpus where recall is the bottleneck; on this one it does not.
+
+The more interesting finding came first. The initial version *blended* the
+cross-encoder score into the fused score, which improved MRR **and quietly broke
+grounding**:
+
+```
+"how do I get my money back"   0.544 -> 0.282   (below threshold: would be refused)
+"someone accessed my account"  0.575 -> 0.291   (below threshold: would be refused)
+```
+
+`ms-marco` is calibrated for MS MARCO passage ranking, so on this corpus its logits
+are meaningful only *relative to each other*: queries phrased close to an FAQ title
+score near 1.0 and equally correct paraphrases score near 0. Fine for ordering,
+useless as a confidence — and the refusal threshold depends on a calibrated
+confidence. The evaluation set missed this because its phrasings sit close to the FAQ
+titles; the **test suite caught it**, because it paraphrases deliberately.
+
+Ranking and calibration are different jobs. The reranker now reorders only, and the
+hybrid score it must not touch is left alone.
 
 ## Provider abstraction
 
