@@ -66,7 +66,7 @@ with st.sidebar:
         st.caption("Start it with: uvicorn app.main:app --reload")
     else:
         cfg = health["provider"]["configured"]
-        idx = health.get("index", {})
+        idx = health.get("index") or {}
         if cfg.get("llm_available"):
             st.success(f"{cfg['provider']} · {cfg['chat_model']}")
         else:
@@ -99,7 +99,7 @@ with st.sidebar:
     st.subheader("Session")
     st.caption(f"id: {st.session_state.session_id or '—'}")
     st.caption(f"turns: {len(st.session_state.history)}")
-    if st.button("Start new session", use_container_width=True):
+    if st.button("Start new session", width="stretch"):
         st.session_state.session_id = None
         st.session_state.history = []
         st.session_state.awaiting_human = False
@@ -110,7 +110,7 @@ with st.sidebar:
         st.caption("The graph is suspended at `await_human`. Reply as the agent to resume it.")
         agent_name = st.text_input("Agent name", value="Priya")
         agent_msg = st.text_area("Reply as agent", height=90)
-        if st.button("Send as agent", type="primary", use_container_width=True) and agent_msg:
+        if st.button("Send as agent", type="primary", width="stretch") and agent_msg:
             out = api_post(f"/sessions/{st.session_state.session_id}/agent-reply",
                            {"message": agent_msg, "agent_name": agent_name})
             if out.get("error"):
@@ -140,7 +140,7 @@ with st.sidebar:
                 st.bar_chart(a["intents"])
             if a.get("knowledge_gaps"):
                 st.caption("Knowledge-base gaps")
-                st.dataframe(a["knowledge_gaps"], hide_index=True, use_container_width=True)
+                st.dataframe(a["knowledge_gaps"], hide_index=True, width="stretch")
 
 
 # ------------------------------------------------------------------ main
@@ -170,7 +170,7 @@ def render_meta(turn: dict[str, Any]) -> None:
         bits.append(f"frustration {sent['frustration_level']}/3")
     if turn.get("tools_used"):
         bits.append("tools: " + ", ".join(turn["tools_used"]))
-    if turn.get("escalation", {}).get("ticket_id"):
+    if (turn.get("escalation") or {}).get("ticket_id"):
         bits.append(f"ticket `{turn['escalation']['ticket_id']}`")
     if turn.get("latency_ms"):
         bits.append(f"{turn['latency_ms']} ms")
@@ -188,7 +188,7 @@ def render_meta(turn: dict[str, Any]) -> None:
                      "source": s["citation"]}
                     for s in turn["sources"]
                 ],
-                hide_index=True, use_container_width=True,
+                hide_index=True, width="stretch",
             )
 
 

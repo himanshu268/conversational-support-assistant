@@ -330,10 +330,10 @@ curl -s localhost:8000/api/v1/chat -H 'Content-Type: application/json' \
   "answer_type": "grounded",
   "intent": "SUBSCRIPTION_PRICING",
   "grounded": true,
-  "top_score": 0.6319,
+  "top_score": 0.683,
   "sources": [
     {"chunk_id": "FAQ-033", "citation": "FAQ FAQ-033 - How much does ShopSphere Plus cost?",
-     "score": 0.6319, "dense_score": 0.5231, "sparse_score": 10.47}
+     "score": 0.683, "dense_score": 0.5443, "sparse_score": 10.586}
   ],
   "sentiment": {"label": "neutral", "frustration_level": 0, "wants_human": false},
   "path": ["analyze", "retrieve", "generate", "remember:skip"],
@@ -342,6 +342,9 @@ curl -s localhost:8000/api/v1/chat -H 'Content-Type: application/json' \
   "token_usage": {"input_tokens": 1042, "output_tokens": 71, "total_tokens": 1113}
 }
 ```
+
+(`provider`, `latency_ms` and `token_usage` are shown as they appear with a key
+configured; in offline mode `provider` is `offline` and `token_usage` is `null`.)
 
 ---
 
