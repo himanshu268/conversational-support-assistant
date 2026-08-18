@@ -14,11 +14,14 @@ from typing import Any
 
 from app.config import get_settings
 from app.llm import get_embeddings
+from app.rag import vector_store
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
 KB_PATH = settings.data_dir / "cleaned" / "knowledge_base.jsonl"
+# Backend-specific locations live in app/rag/vector_store.py; this stays only
+# because a few call sites and docs still refer to the default index directory.
 FAISS_DIR = settings.index_dir / "faiss"
 MANIFEST_PATH = settings.index_dir / "manifest.json"
 
@@ -73,25 +76,14 @@ def load_chunks() -> list[KBChunk]:
 
 
 def build_index(force: bool = False) -> dict[str, Any]:
-    """Embed every chunk and persist a FAISS index + manifest."""
-    # FAISS still lives in langchain-community: langchain-classic only re-exports
-    # this same class, so there is no newer home to migrate to yet.
-    from langchain_community.vectorstores import FAISS
-    from langchain_core.documents import Document
-
+    """Embed every chunk into the configured vector store, and write a manifest."""
     chunks = load_chunks()
-    if FAISS_DIR.exists() and not force:
-        logger.info("index already present at %s (use --force to rebuild)", FAISS_DIR)
+    if vector_store.exists() and not force:
+        logger.info("index already present (use --force to rebuild)")
         return read_manifest()
 
-    docs = [
-        Document(page_content=c.text, metadata=c.to_metadata(), id=c.chunk_id)
-        for c in chunks
-    ]
     embeddings = get_embeddings()
-    store = FAISS.from_documents(docs, embeddings)
-    FAISS_DIR.parent.mkdir(parents=True, exist_ok=True)
-    store.save_local(str(FAISS_DIR))
+    location = vector_store.build(chunks, embeddings)
 
     manifest = {
         "chunks": len(chunks),
@@ -105,10 +97,10 @@ def build_index(force: bool = False) -> dict[str, Any]:
             else settings.openai_embedding_model
         ),
         "dimensions": len(embeddings.embed_query("dimension probe")),
-        "index_path": str(FAISS_DIR),
+        **location,
     }
     MANIFEST_PATH.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    logger.info("built FAISS index: %s", manifest)
+    logger.info("built vector index: %s", manifest)
     return manifest
 
 
@@ -130,14 +122,12 @@ def read_manifest() -> dict[str, Any]:
 
 
 @lru_cache(maxsize=1)
-def load_vectorstore():
-    """Load the persisted FAISS index, building it on first use if missing."""
-    from langchain_community.vectorstores import FAISS
-
-    if not FAISS_DIR.exists():
-        logger.warning("FAISS index missing - building now (first run)")
+def load_vectorstore() -> vector_store.VectorStoreAdapter:
+    """Open the configured vector store, building it on first use if missing."""
+    if not vector_store.exists():
+        logger.warning("vector index missing - building now (first run)")
         build_index(force=True)
-    # Safe: the pickle is produced by our own build step, never user input.
-    return FAISS.load_local(
-        str(FAISS_DIR), get_embeddings(), allow_dangerous_deserialization=True
-    )
+    adapter = vector_store.load(get_embeddings())
+    logger.info("vector store ready: %s backend, %d vectors",
+                adapter.backend, adapter.count())
+    return adapter

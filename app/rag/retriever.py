@@ -1,4 +1,4 @@
-"""Hybrid retrieval: FAISS dense vectors + BM25 keyword scores, fused.
+"""Hybrid retrieval: dense vectors + BM25 keyword scores, fused.
 
 Why hybrid: dense search handles paraphrase ("money back" -> refund timelines),
 BM25 handles exact tokens users actually type (order IDs, "COD", "AWB", "Plus").
@@ -125,31 +125,23 @@ class HybridRetriever:
         self.bm25 = BM25Okapi(corpus)
         self.vectorstore = load_vectorstore()
         self._build_dense_matrix()
-        logger.info("hybrid retriever ready over %d chunks", len(self.chunks))
+        logger.info("hybrid retriever ready over %d chunks (%s backend)",
+                    len(self.chunks), self.vectorstore.backend)
 
     # ------------------------------------------------------------------ scoring
     def _build_dense_matrix(self) -> None:
-        """Reconstruct the FAISS vectors once, for exact cosine on any chunk.
+        """Pull the full normalised embedding matrix once, for exact cosine.
 
-        FAISS does the candidate search, but a top-k search cannot score a chunk
-        that only BM25 surfaced. With a corpus this size the full normalised
-        matrix is a few hundred KB, so exact cosine for every pool member costs
-        one numpy matmul and removes that blind spot.
+        The vector store does the candidate search, but a top-k search cannot score
+        a chunk that only BM25 surfaced - and the grounding threshold needs an exact,
+        comparable number rather than whatever distance the store happens to report.
+        With a corpus this size the matrix is a few hundred KB, so exact cosine for
+        every pool member costs one numpy matmul.
+
+        This comes from the adapter (app/rag/vector_store.py) rather than from FAISS
+        internals, which is what makes the backend a setting instead of a rewrite.
         """
-        import numpy as np
-
-        index = self.vectorstore.index
-        vectors = index.reconstruct_n(0, index.ntotal)
-        matrix = np.ascontiguousarray(vectors, dtype="float32")
-        with np.errstate(all="ignore"):
-            norms = np.linalg.norm(matrix, axis=1, keepdims=True)
-            self.matrix = matrix / np.clip(norms, 1e-9, None)
-        # FAISS row -> our chunk_id, via the LangChain docstore mapping.
-        self.row_of: dict[str, int] = {}
-        for row, doc_id in self.vectorstore.index_to_docstore_id.items():
-            doc = self.vectorstore.docstore.search(doc_id)
-            cid = getattr(doc, "metadata", {}).get("chunk_id", doc_id)
-            self.row_of[cid] = int(row)
+        self.matrix, self.row_of = self.vectorstore.embedding_matrix()
 
     def _query_vector(self, query: str):
         import numpy as np
@@ -160,14 +152,8 @@ class HybridRetriever:
         return vec / max(float(np.linalg.norm(vec)), 1e-9)
 
     def _dense_candidates(self, query: str, k: int) -> list[str]:
-        """FAISS ANN search -> candidate chunk ids (ranking only; scoring is exact)."""
-        hits = self.vectorstore.similarity_search_with_score(query, k=k)
-        ids = []
-        for doc, _distance in hits:
-            cid = doc.metadata.get("chunk_id") or doc.id
-            if cid not in ids:
-                ids.append(cid)
-        return ids
+        """Vector-store search -> candidate chunk ids (ranking only; scoring is exact)."""
+        return self.vectorstore.search(query, k)
 
     def _cosine_for(self, query_vec, chunk_ids: list[str]) -> dict[str, float]:
         import numpy as np
@@ -270,6 +256,8 @@ class HybridRetriever:
 
     def stats(self) -> dict[str, Any]:
         return {
+            "vector_store": self.vectorstore.backend,
+            "vectors": self.vectorstore.count(),
             "chunks": len(self.chunks),
             "faq": sum(1 for c in self.chunks if c.doc_type == "faq"),
             "policy": sum(1 for c in self.chunks if c.doc_type == "policy"),

@@ -2,7 +2,8 @@
 PY := .venv/bin/python
 PIP := .venv/bin/pip
 
-.PHONY: help setup data index api ui cli test eval seed demo clean reset check
+.PHONY: help setup data index api ui cli test eval seed demo clean reset check \
+        docker docker-run docker-test docker-chroma docker-down
 
 help:
 	@echo "make setup   - create .venv and install dependencies"
@@ -16,6 +17,11 @@ help:
 	@echo "make seed    - load demo conversations, feedback and a ticket"
 	@echo "make check   - data + index + tests + eval, end to end"
 	@echo "make reset   - delete the local databases (keeps the index)"
+	@echo ""
+	@echo "make docker        - build the image"
+	@echo "make docker-run    - run it on http://localhost:8000"
+	@echo "make docker-test   - run the test suite inside the image"
+	@echo "make docker-chroma - run app + a real Chroma vector database"
 
 setup:
 	python3 -m venv .venv
@@ -60,3 +66,23 @@ reset:
 clean: reset
 	rm -rf storage/index .pytest_cache eval_report.json
 	find . -type d -name __pycache__ -prune -exec rm -rf {} +
+
+# ---------------------------------------------------------------- docker
+
+docker:
+	docker build -t shopsphere-assistant .
+
+docker-run: docker
+	docker compose up
+
+docker-test:
+	docker compose run --rm app pytest
+
+docker-eval:
+	docker compose run --rm app python scripts/evaluate.py
+
+docker-chroma:
+	docker compose --profile chroma up --build
+
+docker-down:
+	docker compose --profile chroma down -v

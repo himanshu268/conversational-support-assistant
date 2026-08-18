@@ -19,6 +19,7 @@ langgraph-checkpoint-sqlite==3.1.1
 # ---- Retrieval / embeddings ----
 sentence-transformers==5.7.0
 faiss-cpu==1.15.0
+langchain-chroma==1.1.0
 rank-bm25==0.2.2
 scikit-learn==1.7.2
 numpy==2.2.6

@@ -1,0 +1,23 @@
+# Build context hygiene: keep the image small and never bake secrets or state in.
+.git
+.gitignore
+.venv
+venv
+__pycache__
+**/__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.DS_Store
+
+# Secrets and local state — the image must not contain these.
+.env
+.env.local
+storage/
+
+# Reports and scratch
+eval_report.json
+htmlcov/
+.coverage
+_*.py

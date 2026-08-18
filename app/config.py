@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_JWT_SECRET = "change-me-in-production-please-32chars-min"
 
 Provider = Literal["openai", "deepseek", "offline"]
+VectorStore = Literal["faiss", "chroma"]
 EmbeddingBackend = Literal["local", "openai"]
 
 # DeepSeek ships an OpenAI-compatible REST surface, so one client class covers both.
@@ -69,6 +70,13 @@ class Settings(BaseSettings):
     embedding_backend: EmbeddingBackend = "local"
     local_embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     openai_embedding_model: str = "text-embedding-3-small"
+
+    # ---------------------------------------------------------------- vector store
+    # faiss  = embedded index, no server, default (86 chunks: exact and fastest)
+    # chroma = a real vector database, embedded on disk or over HTTP
+    vector_store: VectorStore = "faiss"
+    chroma_host: str | None = None          # set to talk to a Chroma server
+    chroma_port: int = 8000
 
     # ---------------------------------------------------------------- retrieval
     retrieval_top_k: int = 4
@@ -195,6 +203,7 @@ class Settings(BaseSettings):
             "provider": self.llm_provider,
             "chat_model": self.chat_model if self.llm_available else None,
             "base_url": self.base_url if self.llm_available else None,
+            "vector_store": self.vector_store,
             "embedding_backend": self.embedding_backend,
             "embedding_model": (
                 self.local_embedding_model

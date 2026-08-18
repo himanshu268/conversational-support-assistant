@@ -30,6 +30,13 @@ git clone <this-repo> && cd assignment
 ./run.sh                      # sets up the venv, cleans data, builds the index, starts the API
 ```
 
+Or with Docker:
+
+```bash
+cp .env.example .env          # optional — it runs without a key
+docker compose up --build     # http://localhost:8000
+```
+
 Then open **http://127.0.0.1:8000** for the chat UI, or `/docs` for the API.
 
 The first run downloads the embedding model (~90 MB) and takes a few minutes.
@@ -191,7 +198,7 @@ kinds, plus 15 benign messages chosen to *look* like attacks:
 The false-positive rate is what keeps the rest honest: a filter that blocks
 everything scores 100% on attacks and is useless.
 
-Test suite: **256 tests**, all passing, no network required.
+Test suite: **276 tests**, all passing, no network required.
 
 ```
 tests/test_agent.py                 53   intent, sentiment, routing, memory, escalation, authz
@@ -200,6 +207,7 @@ tests/test_regressions.py           45   one test per defect found in review (se
 tests/test_api.py                   31   every endpoint + streaming, plus 401/403/404/409/422
 tests/test_data_and_retrieval.py    26   cleaning correctness, retrieval quality, scope separation
 tests/test_grounding_guard.py       24   verification precision, both directions
+tests/test_vector_backends.py       20   FAISS/Chroma parity — same chunks, same scores
 tests/test_evaluation.py            17   the metrics above, as regression guards
 tests/test_feedback_and_logging.py  14   log completeness, feedback triage, analytics
 ```
@@ -239,7 +247,10 @@ hiding the one chunk that answered a payment question.
 - Greeting and onboarding, personalised from the customer profile when available
 
 **Grounding**
-- Hybrid retrieval: FAISS dense (all-MiniLM-L6-v2) + BM25 sparse with synonym expansion
+- Hybrid retrieval: dense vectors (all-MiniLM-L6-v2) + BM25 sparse with synonym expansion
+- **Two vector-store backends behind one adapter** — FAISS (embedded, default) and Chroma
+  (a real vector database, embedded or over HTTP). 20 tests assert both return the same
+  chunks *and the same scores*, so the backend is a setting rather than a rewrite
 - Absolute confidence scoring, so one threshold separates in-scope from out-of-scope
 - Refusal decided *before* generation — the model is never asked to answer unsupported
 - **Answers verified after generation**: citations must resolve, and every number,
@@ -287,6 +298,8 @@ hiding the one chunk that answered a payment question.
   [docs/SAFETY.md](docs/SAFETY.md#why-there-is-no-token-streaming))
 - LangGraph idioms: per-node retry policies, retrieval caching, per-session locking,
   optional LangSmith tracing
+- Multi-stage Dockerfile (non-root, models and index baked in, healthcheck) and a
+  compose file with an optional Chroma service
 
 ---
 
@@ -434,6 +447,8 @@ Every setting is an environment variable with a working default; see
 | `LLM_PROVIDER` | `openai` | `openai`, `deepseek`, or `offline` |
 | `LLM_BASE_URL` | — | point at any OpenAI-compatible endpoint (vLLM, Ollama, gateway) |
 | `EMBEDDING_BACKEND` | `local` | `local` (sentence-transformers) or `openai` |
+| `VECTOR_STORE` | `faiss` | `faiss` (embedded index) or `chroma` (a vector database) |
+| `CHROMA_HOST` | — | set to point Chroma at a server instead of a local directory |
 | `RELEVANCE_THRESHOLD` | `0.30` | below this the KB is treated as silent |
 | `OUT_OF_SCOPE_SCORE_CEILING` | `0.25` | below this the question is not about us at all |
 | `HYBRID_DENSE_WEIGHT` | `0.6` | dense vs BM25 in the fused score |
@@ -562,6 +577,27 @@ means a provider outage degrades fluency, not grounding.
 
 ---
 
+## Docker
+
+```bash
+docker compose up --build                      # app on :8000, FAISS backend
+docker compose --profile chroma up --build      # app + a real Chroma vector database
+docker compose run --rm app pytest              # the suite inside the image
+```
+
+Two stages, non-root (uid 10001), and the embedding model, VADER lexicon and vector
+index are all baked in at build time — a container that downloads a model on first
+request has a slow, network-dependent cold start and fails in an air-gapped
+environment. The index lives at `/app/index`, deliberately outside the `/app/storage`
+volume, because a volume mounted over it would mask the baked index and force a
+rebuild on first request.
+
+**Caveat:** Docker was unavailable where this was built, so the image has never been
+built. Verified instead: every pinned dependency has Python 3.12 wheels (`bcrypt` via
+`abi3`, `x86_64` and `aarch64`), every `COPY` source exists, the compose file parses
+with no port collisions across profiles, and each build-time command was run locally.
+Treat the build as untested until it runs once.
+
 ## Development
 
 ```bash
@@ -581,7 +617,7 @@ Editing the knowledge base: change the files in `data/raw/`, then
 
 ## Further reading
 
-- **[docs/SYSTEM_GUIDE.md](docs/SYSTEM_GUIDE.md)** — where every kind of data lives, real vs mock, all 28 endpoints, how the frontends use them, recommendations
+- **[docs/SYSTEM_GUIDE.md](docs/SYSTEM_GUIDE.md)** — the complete reference: where every kind of data lives, real vs mock, the vector-store question, all 28 endpoints, Docker, recommendations
 - **[docs/SAFETY.md](docs/SAFETY.md)** — grounding verification and the three injection layers, with the measurements
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — the graph, memory model, retrieval design, provider abstraction
 - **[docs/PROMPT_DESIGN.md](docs/PROMPT_DESIGN.md)** — the three grounding layers, prompt structure, determinism
