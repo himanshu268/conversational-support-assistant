@@ -1,0 +1,475 @@
+# ShopSphere Support Assistant
+
+A multi-turn conversational AI assistant for e-commerce customer service. It holds
+a conversation across turns, answers **only** from a curated FAQ and policy
+knowledge base, notices when a customer is getting frustrated, and hands the
+conversation to a human — with the whole transcript attached — when it should not
+be answering.
+
+Built with **FastAPI**, **LangChain 1.x**, **LangGraph 1.x**, **FAISS + BM25**,
+**sentence-transformers** and **SQLite**. Works with **OpenAI or DeepSeek** on a
+single environment variable, and still runs with no API key at all.
+
+> Assignment 103 — *Designing a Multi-Turn Conversational AI Assistant for
+> Customer Service Automation*. Requirement-by-requirement mapping:
+> [Requirements coverage](#requirements-coverage).
+
+---
+
+## Quick start
+
+```bash
+git clone <this-repo> && cd assignment
+./run.sh                      # sets up the venv, cleans data, builds the index, starts the API
+```
+
+Then open **http://127.0.0.1:8000** for the chat UI, or `/docs` for the API.
+
+The first run downloads the embedding model (~90 MB) and takes a few minutes.
+Afterwards it starts in seconds.
+
+### Add a provider
+
+Everything above works with no API key — the assistant falls back to extractive
+answers quoted from the knowledge base. For generated answers, put **one** key in
+`.env`:
+
+```bash
+# OpenAI
+LLM_PROVIDER=openai
+OPENAI_API_KEY=sk-...
+
+# or DeepSeek
+LLM_PROVIDER=deepseek
+DEEPSEEK_API_KEY=sk-...
+```
+
+Nothing else changes: same code path, same retrieval, same graph.
+Confirm with `curl localhost:8000/api/v1/health/provider`.
+
+### Other entry points
+
+```bash
+./run.sh cli      # terminal chat client (no server needed)
+./run.sh ui       # Streamlit frontend (needs the API running)
+./run.sh test     # 132 tests
+./run.sh eval     # behavioural evaluation on 45 labelled cases
+make seed         # load demo conversations, feedback and a live ticket
+```
+
+`make help` lists everything.
+
+---
+
+## What it does
+
+### A conversation
+
+```
+you › hi
+      Hi Aarti, I'm Aria, the ShopSphere support assistant. I can help with order
+      tracking, returns and refunds, shipping, payments and your Plus membership.
+      I can see 1 active order on your account, so I can track that too.
+                                    intent=GREETING  path=analyze→greet→remember
+
+you › where is my order?
+      You can track your order from My Orders → Track Shipment [1]. Your order
+      SS-2026-48211 is in transit, ETA 19 Aug, last scan "Departed Pune sorting
+      hub" [order data].
+        [1] FAQ-001 — How do I track my order?
+       intent=ORDER_TRACKING  grounded score=0.39  tools=lookup_latest_order
+       path=analyze→lookup→retrieve→generate→remember
+
+you › and how long do i have to return it
+      Most items can be returned within 30 days of delivery [1]; electronics have a
+      15-day window, and as a Plus member you get 45 days [2].
+        [1] FAQ-009 — What is your return policy?
+        [2] Return & Refund Policy v4.2, section 1: Return window
+                       intent=RETURN_REFUND  grounded score=0.55   ← "it" resolved
+
+you › who won the world cup in 2018
+      That's outside ShopSphere customer support, so I can't help with it here. I
+      can help with order tracking, returns and refunds, payments and invoices, and
+      Plus membership and pricing.
+                    intent=OUT_OF_SCOPE  answer_type=refusal  path=analyze→refuse
+
+you › this is the THIRD time i am asking!! get me a human
+      I'm connecting you to a human agent, because you asked to speak with a person.
+      Ticket: SS-DVYR0LBB (priority P3) · position 3 · first response within 12 hours
+      Your full conversation has been attached — you will not need to repeat it.
+                                     escalated  awaiting_human=true  thread suspended
+```
+
+Notice what each turn reports: the intent, whether the answer was grounded and at
+what score, which sources it used, which CRM tools it called, and the exact path
+it took through the graph. That is all in the API response, not just the logs.
+
+### The pipeline
+
+```
+customer message
+   │
+   ├─ analyze     intent + sentiment/frustration + standalone-query rewrite + CRM profile
+   │
+   ├─ lookup      real order / refund status from the CRM (when the question needs it)
+   │
+   ├─ retrieve    FAISS dense + BM25 sparse, fused into one absolute confidence score
+   │
+   └─ decide      score ≥ 0.30 ──────────→ generate (grounded, cited)
+                  score < 0.25 ──────────→ refuse   (not our domain)
+                  in between ────────────→ escalate (ours, but not in the KB)
+                  asked for a human ─────→ escalate (ticket + suspend the thread)
+                  frustrated ────────────→ escalate
+                  security incident ─────→ escalate (with immediate steps first)
+```
+
+Every answer then passes through `remember`, which compresses older turns into a
+running summary so a long session stays coherent without an ever-growing prompt.
+
+Full design rationale: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
+
+---
+
+## Measured behaviour
+
+`./run.sh eval` — 45 labelled cases, offline mode, reproducible:
+
+| Metric | Result | What it means |
+|---|---|---|
+| Routing accuracy | **100%** | answer / refuse / escalate / greet chosen correctly |
+| Intent accuracy | **100%** | against labelled intents |
+| Sentiment accuracy | **100%** | frustration and positive tone identified |
+| Retrieval recall@4 | **100%** | the chunk holding the answer is in the top 4 |
+| MRR | **0.985** | it is almost always ranked first |
+| Answer coverage | **100%** | the answer contains the specific fact it should |
+| Grounded answers with sources | **100%** | no answer claims grounding without citations |
+| **Hallucination rate** | **0%** | no grounded answer states a number absent from its sources |
+| Grounding decision accuracy | **97.4%** | one known miss, below |
+
+Test suite: **132 tests**, all passing, no network required.
+
+```
+tests/test_data_and_retrieval.py    26   cleaning correctness, retrieval quality, scope separation
+tests/test_agent.py                 53   intent, sentiment, routing, memory, escalation, authz
+tests/test_api.py                   28   every endpoint, plus 401/403/404/409/422 paths
+tests/test_feedback_and_logging.py  14   log completeness, feedback triage, analytics
+tests/test_evaluation.py            11   the metrics above, as regression guards
+```
+
+The metrics in the table are themselves asserted in `tests/test_evaluation.py`, so
+a regression in grounding or routing fails the build rather than quietly drifting.
+
+### The known miss, stated plainly
+
+*"write me a python function to reverse a string"* scores 0.40 at the retrieval
+layer — high enough to look grounded — because BM25 matches **reverse** against
+*reverse pickup* in the returns policy. It is still refused correctly, because
+`analyze` flags it out-of-scope before retrieval is consulted. Two independent
+layers, and only one of them was fooled. It is reported rather than tuned away,
+because the honest reading is "retrieval alone is not a sufficient scope filter",
+which is exactly why the keyword check exists.
+
+### Hallucination measurement
+
+The eval extracts every number from each grounded answer and checks it appears in
+the retrieved sources or the live order payload. Source ids, citation footers and
+rendered dates are excluded (they are not policy claims), and dates are compared
+whole against the order data.
+
+This check found and killed two real bugs during development: a stale retrieval
+score being logged against the *next* turn's answer, and hard category filtering
+hiding the one chunk that answered a payment question.
+
+---
+
+## Features
+
+**Conversation**
+- Multi-turn with per-session memory, checkpointed to SQLite (survives a restart)
+- Follow-ups resolved against history — "and how long do I have to return **it**"
+- Running summarisation keeps long sessions coherent and the prompt bounded
+- Greeting and onboarding, personalised from the customer profile when available
+
+**Grounding**
+- Hybrid retrieval: FAISS dense (all-MiniLM-L6-v2) + BM25 sparse with synonym expansion
+- Absolute confidence scoring, so one threshold separates in-scope from out-of-scope
+- Refusal decided *before* generation — the model is never asked to answer unsupported
+- Inline citations to a document and clause; both score channels exposed in the API
+
+**Escalation** — see the [escalation policy](data/raw/policies/support_escalation_policy.raw.txt) it implements
+- Triggers: explicit request, knowledge gap, sustained frustration, single very
+  angry message, repeated unresolved question, suspected fraud or account compromise
+- Real suspend/resume via LangGraph `interrupt()`; a human resumes the same thread
+- Ticket with priority (P1/P2/P3), queue position, SLA target, and the full transcript
+- Messages sent while a human owns the session are queued to the ticket, not answered
+
+**Sentiment**
+- VADER polarity plus a domain frustration layer (profanity, shouting, punctuation
+  intensity, repeat-complaint phrasing, urgency, explicit handoff requests)
+- Frustration scored 0–3 per turn and accumulated across the session
+
+**Logging & feedback**
+- Every turn stored with timestamp, intent, sentiment, sources, scores, latency,
+  provider, model and token usage
+- Thumbs up/down with optional free text, in all three UIs
+- Downvotes auto-triaged into the fix they imply: `retrieval_gap`,
+  `grounding_gap`, `scope_gap`, `answer_quality`
+- Review queue with the question, answer, retrieved chunks and scores attached
+- Analytics: intent mix, sentiment mix, grounding rate, satisfaction, latency,
+  which KB chunks carry traffic, and a ranked knowledge-gap report
+
+**Platform**
+- OpenAI / DeepSeek / any OpenAI-compatible endpoint via one env var
+- JWT auth with multi-user session ownership; anonymous chat still allowed
+- Mock customer-profile API, exposed over HTTP as well as in-process
+- Three frontends: web chat, Streamlit, terminal CLI
+- 39-request Postman collection with chained variables and assertions
+
+---
+
+## Bonus items
+
+All six optional items from the brief are implemented:
+
+| Bonus | Where |
+|---|---|
+| Feedback loop for disliked responses | `app/services/feedback_service.py` — downvotes triaged into `retrieval_gap` / `grounding_gap` / `scope_gap` / `answer_quality`, surfaced at `GET /feedback/review-queue`, with repeat-downvote-per-intent raising a mandatory KB review |
+| Sentiment detection | `app/agent/sentiment.py` — VADER + domain frustration layer, drives escalation |
+| Customer profile API | `app/services/mock_crm.py` + `app/api/routes_crm.py` — 5 endpoints, called by the agent's tools |
+| LangChain / LangGraph for RAG | LangGraph `StateGraph` with SQLite checkpointing; LangChain `init_chat_model`, `@tool`, structured output, FAISS |
+| Auth & multi-user sessions | `app/auth.py` — JWT, bcrypt, per-session ownership enforcement |
+| Deploy as a chat bot | Not done — see [Not implemented](#not-implemented) |
+
+---
+
+## Architecture
+
+```
+app/
+├── main.py                  FastAPI app, lifespan warm-up, serves the web UI
+├── config.py                one settings object; all provider differences live here
+├── llm.py                   provider factory: OpenAI / DeepSeek / offline
+├── db.py                    SQLAlchemy 2.0 models (users, sessions, messages, feedback, tickets)
+├── auth.py                  JWT + bcrypt
+├── schemas.py               request/response contracts
+├── agent/
+│   ├── graph.py             the LangGraph StateGraph, routing, checkpointer
+│   ├── nodes.py             analyze / lookup / retrieve / generate / clarify / refuse / escalate / await_human / remember
+│   ├── state.py             state schema with reducers; per-invocation context
+│   ├── prompts.py           system prompt, turn assembly, intent schema
+│   ├── sentiment.py         VADER + domain frustration layer
+│   └── tools.py             CRM lookups as LangChain tools
+├── rag/
+│   ├── store.py             KB loading, FAISS build/load, manifest
+│   └── retriever.py         hybrid retrieval and score fusion
+├── services/
+│   ├── chat_service.py      session lifecycle, graph invocation, the logging trail
+│   ├── escalation.py        triggers, priority, tickets, transcripts
+│   ├── feedback_service.py  capture and triage
+│   ├── analytics.py         aggregate reporting
+│   └── mock_crm.py          customer/order/refund fixture with live date resolution
+└── api/                     auth, chat, feedback, crm, admin routers
+```
+
+Two databases, deliberately separate: `storage/checkpoints.db` is the agent's
+working memory (LangGraph), `storage/shopsphere.db` is the audit and analytics
+record. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#two-kinds-of-memory).
+
+---
+
+## API
+
+27 endpoints. Interactive docs at `/docs`; Postman collection in
+[`postman/`](postman/).
+
+```
+POST   /api/v1/chat                                 send a message (omit session_id to start)
+GET    /api/v1/sessions                              list sessions
+GET    /api/v1/sessions/{id}                         full transcript with per-turn analysis
+POST   /api/v1/sessions/{id}/close                   close a session
+POST   /api/v1/sessions/{id}/agent-reply             human agent takes over (resumes the thread)
+
+POST   /api/v1/auth/register | login                 JWT
+GET    /api/v1/auth/me
+
+POST   /api/v1/feedback                              thumbs up/down + free text
+GET    /api/v1/feedback/review-queue                 triaged disliked answers
+PATCH  /api/v1/feedback/{id}                         mark reviewed / actioned
+
+GET    /api/v1/crm/customers                         mock profile API (5 endpoints)
+GET    /api/v1/crm/customers/{id}/profile | orders | returns
+GET    /api/v1/crm/orders/{id}                       scoped to a customer
+
+GET    /api/v1/escalations                           human queue
+GET    /api/v1/escalations/{ticket}                  ticket + transcript
+POST   /api/v1/escalations/{ticket}/resolve
+
+GET    /api/v1/health | /health/provider             config, index, live reachability
+GET    /api/v1/analytics                             volumes, quality, gaps
+GET    /api/v1/kb/search | /kb/stats                 raw retrieval scores (debugging)
+POST   /api/v1/kb/reindex                            rebuild after editing the KB
+GET    /api/v1/graph                                 the compiled graph as Mermaid
+```
+
+`GET /api/v1/kb/search?q=...` is worth a look — it returns the dense score, BM25
+score and fused score per chunk, which is how you see *why* something was answered
+or refused.
+
+### Example
+
+```bash
+curl -s localhost:8000/api/v1/chat -H 'Content-Type: application/json' \
+  -d '{"message":"how much is Plus per year?","customer_id":"CUST-10001"}' | jq
+```
+
+```json
+{
+  "session_id": "ses_a4fff3b12bd84a41",
+  "message_id": "msg_1c0e9a77b3f24d18",
+  "answer": "Plus is INR 1,499/year on the annual plan [1]...",
+  "answer_type": "grounded",
+  "intent": "SUBSCRIPTION_PRICING",
+  "grounded": true,
+  "top_score": 0.6319,
+  "sources": [
+    {"chunk_id": "FAQ-033", "citation": "FAQ FAQ-033 - How much does ShopSphere Plus cost?",
+     "score": 0.6319, "dense_score": 0.5231, "sparse_score": 10.47}
+  ],
+  "sentiment": {"label": "neutral", "frustration_level": 0, "wants_human": false},
+  "path": ["analyze", "retrieve", "generate", "remember:skip"],
+  "latency_ms": 1180,
+  "provider": "openai",
+  "token_usage": {"input_tokens": 1042, "output_tokens": 71, "total_tokens": 1113}
+}
+```
+
+---
+
+## Dataset
+
+50 FAQs and 4 policy documents, in **raw and cleaned form**, cleaned into 86
+retrieval chunks. The raw files carry realistic mess — HTML, double-encoded
+entities, shouting, typos, tables — and `scripts/clean_data.py` normalises all of
+it, verified by tests.
+
+Full detail, including the cleaning steps and one deliberately mis-tagged FAQ:
+**[docs/DATASET.md](docs/DATASET.md)**.
+
+---
+
+## Configuration
+
+Every setting is an environment variable with a working default; see
+[`.env.example`](.env.example). The ones that change behaviour most:
+
+| Variable | Default | Effect |
+|---|---|---|
+| `LLM_PROVIDER` | `openai` | `openai`, `deepseek`, or `offline` |
+| `LLM_BASE_URL` | — | point at any OpenAI-compatible endpoint (vLLM, Ollama, gateway) |
+| `EMBEDDING_BACKEND` | `local` | `local` (sentence-transformers) or `openai` |
+| `RELEVANCE_THRESHOLD` | `0.30` | below this the KB is treated as silent |
+| `OUT_OF_SCOPE_SCORE_CEILING` | `0.25` | below this the question is not about us at all |
+| `HYBRID_DENSE_WEIGHT` | `0.6` | dense vs BM25 in the fused score |
+| `CATEGORY_BOOST` | `1.12` | soft preference for the predicted intent's topics |
+| `FRUSTRATION_ESCALATION_THRESHOLD` | `3` | cumulative frustration events before handoff |
+| `SUMMARIZE_AFTER_MESSAGES` | `12` | when older turns get compressed |
+| `ALLOW_ANONYMOUS_CHAT` | `true` | set `false` to require a login |
+
+---
+
+## Requirements coverage
+
+| # | Requirement | Implementation |
+|---|---|---|
+| 1 | Multi-turn conversations | LangGraph thread per session, SQLite checkpointer, follow-up rewriting |
+| 1 | Contextual memory within a session | Verbatim recent window + running summarisation; `test_multi_turn_context_is_retained_across_turns` |
+| 1 | Answers only from predefined FAQs/documents | Hybrid RAG over 86 chunks; refusal routed *before* generation; 0% measured hallucination |
+| 1 | Escalates to a human when it cannot answer | 8 documented triggers; `interrupt()` suspend/resume; ticket + transcript |
+| 2 | Greet and onboard | `greet` node, personalised from the CRM profile |
+| 2 | Order tracking | `lookup` node → CRM tools; live status, ETA, carrier, allowed actions |
+| 2 | Refund / cancellation policy | 9 FAQs + a 9-section policy document |
+| 2 | Technical support | 8 FAQs + the support policy's triage baseline |
+| 2 | Subscription / pricing | 9 FAQs + the membership policy incl. the price table |
+| 2 | Detect frustration | VADER + domain frustration layer; drives escalation |
+| 2 | Detect out-of-scope | Keyword check *and* retrieval-score floor; refusal without an attempted answer |
+| 3 | 30–50 FAQs, raw **and** cleaned | 50 FAQs + 4 policies, both forms, test-enforced range |
+| 3 | Embeddings + vector search | sentence-transformers 384-dim + FAISS, plus BM25 keyword lookup |
+| 4 | Frontend | Three: web chat UI, Streamlit, terminal CLI |
+| 5 | API-based or open-source LLM | OpenAI / DeepSeek / any compatible endpoint, one env var |
+| 5 | Deterministic, grounded prompts | temperature 0, 5 explicit grounding rules, numbered citable context, control-flow refusal |
+| 6 | Store queries and responses with timestamps | `message_logs`: every turn + intent, sentiment, sources, latency, tokens |
+| 6 | User feedback mechanism | Thumbs up/down + free text in all three UIs and the API |
+| Bonus | Feedback loop for retraining/refinement | Triaged review queue + ranked knowledge-gap report |
+| Bonus | Sentiment detection | `app/agent/sentiment.py` |
+| Bonus | Customer profile API | Mock CRM, 5 HTTP endpoints, called by agent tools |
+| Bonus | LangChain / Haystack for RAG | LangChain 1.x + LangGraph 1.x throughout |
+| Bonus | Auth & multi-user sessions | JWT + bcrypt + per-session ownership |
+| Bonus | Telegram/Slack/WhatsApp | **Not implemented** — see below |
+
+### Not implemented
+
+**Chat-platform deployment (Telegram/Slack/WhatsApp).** The API is
+channel-agnostic — `ChatRequest.channel` is already carried through to the session
+record, and a webhook adapter would map platform user ids to sessions. I left it
+out rather than ship an untested integration that needs credentials and a public
+callback URL to run at all. Everything it would sit on top of is finished and
+tested.
+
+---
+
+## Design decisions worth defending
+
+**Grounding is control flow, not a prompt instruction.** The prompt says "don't
+guess" and, independently, the graph refuses to call the model when retrieval
+confidence is below threshold. The second one is why the hallucination rate is 0%.
+
+**Retrieval scores are absolute, not normalised across the shortlist.** The first
+version min-max normalised the candidate pool, which pushes the best candidate to
+~1.0 no matter how bad it is — so every out-of-scope question looked perfectly
+grounded. Absolute cosine + saturated BM25 keeps a real gap (0.40–0.83 in scope,
+0.04–0.22 out), which is what makes one threshold trustworthy.
+
+**Category is a boost, not a filter.** A hard filter on the predicted intent hid
+the FAQ that answers "payment failed but money was deducted", because that FAQ is
+tagged `technical_support`. A ×1.12 boost reorders near-ties without ever making a
+chunk unreachable.
+
+**Side effects belong outside the interrupting node.** A node containing
+`interrupt()` re-runs from the top on resume, so ticket creation in that node
+produced two tickets per handoff. `escalate` creates the ticket, `await_human`
+suspends, and a test pins it.
+
+**`UNCLEAR` goes to retrieval, not to a clarifying question.** Keyword lists are
+always incomplete; the retrieval score is a measured discriminator. Letting the
+evidence decide fixed five routing failures at once, and "please clarify" is now
+reserved for messages that are genuinely ours but too vague to match.
+
+**Deterministic fallbacks everywhere an LLM is used.** Rule-based intent
+classification, extractive answers, templated escalation text. This is what makes
+the whole thing testable without a network and reviewable without a key — and it
+means a provider outage degrades fluency, not grounding.
+
+---
+
+## Development
+
+```bash
+make setup     # venv + dependencies + VADER lexicon + .env
+make data      # raw -> cleaned
+make index     # build the FAISS index
+make test      # 132 tests
+make eval      # behavioural evaluation
+make check     # data + index + tests + eval, end to end
+make reset     # wipe the local databases (keeps the index)
+```
+
+Editing the knowledge base: change the files in `data/raw/`, then
+`make data index` (or `POST /api/v1/kb/reindex`).
+
+---
+
+## Further reading
+
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — the graph, memory model, retrieval design, provider abstraction
+- **[docs/PROMPT_DESIGN.md](docs/PROMPT_DESIGN.md)** — the three grounding layers, prompt structure, determinism
+- **[docs/DATASET.md](docs/DATASET.md)** — dataset contents, the cleaning pipeline, chunking, mock CRM

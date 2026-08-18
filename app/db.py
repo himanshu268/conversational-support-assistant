@@ -1,0 +1,201 @@
+"""SQLite persistence for users, sessions, message logs, feedback and escalations.
+
+SQLAlchemy 2.0 typed ORM. Deliberately separate from the LangGraph checkpoint DB:
+checkpoints are agent working memory, this is the audit/analytics record.
+"""
+from __future__ import annotations
+
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from typing import Any, Iterator, Optional
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    create_engine,
+    event,
+)
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
+
+from app.config import get_settings
+
+settings = get_settings()
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def new_id(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex[:16]}"
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("usr"))
+    username: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    email: Mapped[str] = mapped_column(String(160), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(200))
+    full_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    # Links a login to the (mock) CRM profile used for personalised answers.
+    customer_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    sessions: Mapped[list["ChatSession"]] = relationship(back_populates="user")
+
+
+class ChatSession(Base):
+    __tablename__ = "chat_sessions"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("ses"))
+    user_id: Mapped[Optional[str]] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    customer_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
+    channel: Mapped[str] = mapped_column(String(24), default="web")
+    status: Mapped[str] = mapped_column(String(24), default="active")     # active|escalated|closed
+    title: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    turn_count: Mapped[int] = mapped_column(Integer, default=0)
+    escalated: Mapped[bool] = mapped_column(Boolean, default=False)
+    frustration_events: Mapped[int] = mapped_column(Integer, default=0)
+    meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_active_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    user: Mapped[Optional[User]] = relationship(back_populates="sessions")
+    messages: Mapped[list["MessageLog"]] = relationship(
+        back_populates="session", cascade="all, delete-orphan"
+    )
+
+
+class MessageLog(Base):
+    """One row per user turn and per assistant turn, with full analysis metadata."""
+
+    __tablename__ = "message_logs"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("msg"))
+    session_id: Mapped[str] = mapped_column(ForeignKey("chat_sessions.id"), index=True)
+    turn_index: Mapped[int] = mapped_column(Integer, default=0)
+    role: Mapped[str] = mapped_column(String(16))                        # user|assistant|system
+    content: Mapped[str] = mapped_column(Text)
+
+    intent: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
+    sentiment: Mapped[Optional[str]] = mapped_column(String(24), nullable=True, index=True)
+    sentiment_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    frustration_level: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    answer_type: Mapped[Optional[str]] = mapped_column(String(32), nullable=True, index=True)
+    grounded: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    top_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    sources: Mapped[Optional[list[Any]]] = mapped_column(JSON, nullable=True)
+    tools_used: Mapped[Optional[list[Any]]] = mapped_column(JSON, nullable=True)
+    latency_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    token_usage: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    provider: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)
+    model: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+    session: Mapped[ChatSession] = relationship(back_populates="messages")
+    feedback: Mapped[list["Feedback"]] = relationship(
+        back_populates="message", cascade="all, delete-orphan"
+    )
+
+
+class Feedback(Base):
+    """Thumbs up/down plus free text. Downvotes feed the prompt-refinement queue."""
+
+    __tablename__ = "feedback"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("fb"))
+    message_id: Mapped[str] = mapped_column(ForeignKey("message_logs.id"), index=True)
+    session_id: Mapped[str] = mapped_column(String(40), index=True)
+    rating: Mapped[str] = mapped_column(String(8), index=True)            # up|down
+    comment: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    reason: Mapped[Optional[str]] = mapped_column(String(48), nullable=True, index=True)
+    # Retraining / prompt-refinement workflow state.
+    review_status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    reviewer_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+    message: Mapped[MessageLog] = relationship(back_populates="feedback")
+
+
+class Escalation(Base):
+    __tablename__ = "escalations"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("esc"))
+    ticket_id: Mapped[str] = mapped_column(String(24), unique=True, index=True)
+    session_id: Mapped[str] = mapped_column(String(40), index=True)
+    user_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    customer_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    reason: Mapped[str] = mapped_column(String(48), index=True)
+    reason_detail: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    priority: Mapped[str] = mapped_column(String(16), default="P3", index=True)
+    intent: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    sentiment: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="open", index=True)
+    queue_position: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    transcript: Mapped[Optional[list[Any]]] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+    __table_args__ = (Index("ix_esc_status_created", "status", "created_at"),)
+
+
+# ------------------------------------------------------------------ engine setup
+
+engine: Engine = create_engine(
+    f"sqlite:///{settings.db_path}",
+    connect_args={"check_same_thread": False},
+    future=True,
+)
+
+
+@event.listens_for(engine, "connect")
+def _sqlite_pragmas(dbapi_conn, _record):
+    """WAL + FK enforcement: concurrent reads while the API writes logs."""
+    cur = dbapi_conn.cursor()
+    cur.execute("PRAGMA journal_mode=WAL")
+    cur.execute("PRAGMA foreign_keys=ON")
+    cur.execute("PRAGMA synchronous=NORMAL")
+    cur.close()
+
+
+SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False, future=True)
+
+
+def init_db() -> None:
+    Base.metadata.create_all(engine)
+
+
+@contextmanager
+def session_scope() -> Iterator[Session]:
+    db = SessionLocal()
+    try:
+        yield db
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+def get_db() -> Iterator[Session]:
+    """FastAPI dependency."""
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()

@@ -1,0 +1,137 @@
+{
+  "_note": "Mock CRM fixture. Dates are stored as day offsets so the demo never goes stale; mock_crm.py resolves them to real timestamps at load time.",
+  "customers": [
+    {
+      "customer_id": "CUST-10001",
+      "name": "Aarti Sharma",
+      "email": "aarti.sharma@example.com",
+      "phone": "+91-98xxxxxx12",
+      "city": "Pune",
+      "pincode": "411001",
+      "membership": {"tier": "plus", "plan": "annual", "renews_in_days": 84, "auto_renew": true},
+      "loyalty_points": 4820,
+      "lifetime_orders": 37,
+      "preferred_language": "en",
+      "support_tier": "priority",
+      "open_tickets": 0,
+      "orders": [
+        {
+          "order_id": "SS-2026-48211", "placed_days_ago": 3, "status": "in_transit",
+          "items": [{"sku": "AUD-QC45", "name": "QuietCore 45 Wireless Headphones", "qty": 1, "price": 8999}],
+          "total": 8999, "payment_method": "UPI", "shipping_speed": "express",
+          "carrier": "BlueDart", "awb": "BD778451209", "eta_in_days": 1,
+          "last_scan": "Departed Pune sorting hub", "last_scan_hours_ago": 6,
+          "delivery_address": "Koregaon Park, Pune 411001", "returnable_until_days": 15
+        },
+        {
+          "order_id": "SS-2026-46033", "placed_days_ago": 21, "status": "delivered",
+          "items": [{"sku": "KIT-BLND9", "name": "MixPro 900W Blender", "qty": 1, "price": 4499}],
+          "total": 4499, "payment_method": "credit_card", "shipping_speed": "standard",
+          "carrier": "Delhivery", "awb": "DL551209887", "delivered_days_ago": 16,
+          "delivery_address": "Koregaon Park, Pune 411001", "returnable_until_days": 29
+        }
+      ],
+      "returns": [
+        {"return_id": "RET-90114", "order_id": "SS-2026-44012", "status": "refund_initiated",
+         "reason": "size_mismatch", "amount": 2199, "refund_method": "UPI",
+         "initiated_days_ago": 2, "expected_in_days": 1}
+      ]
+    },
+    {
+      "customer_id": "CUST-10002",
+      "name": "Rohan Mehta",
+      "email": "rohan.mehta@example.com",
+      "phone": "+91-99xxxxxx77",
+      "city": "Bengaluru",
+      "pincode": "560034",
+      "membership": {"tier": "free", "plan": null, "renews_in_days": null, "auto_renew": false},
+      "loyalty_points": 310,
+      "lifetime_orders": 4,
+      "preferred_language": "en",
+      "support_tier": "standard",
+      "open_tickets": 1,
+      "orders": [
+        {
+          "order_id": "SS-2026-48990", "placed_days_ago": 8, "status": "delayed",
+          "items": [{"sku": "MOB-PX7", "name": "Pixelate 7 Smartphone Case", "qty": 2, "price": 799}],
+          "total": 1598, "payment_method": "cod", "shipping_speed": "standard",
+          "carrier": "Ecom Express", "awb": "EE330998112", "eta_in_days": 2,
+          "last_scan": "Held at Bengaluru hub - address verification pending",
+          "last_scan_hours_ago": 31,
+          "delivery_address": "HSR Layout, Bengaluru 560034", "returnable_until_days": 30
+        },
+        {
+          "order_id": "SS-2026-47115", "placed_days_ago": 14, "status": "delivered",
+          "items": [{"sku": "HOM-LMP3", "name": "Lumo Desk Lamp", "qty": 1, "price": 1299}],
+          "total": 1299, "payment_method": "upi", "shipping_speed": "standard",
+          "carrier": "Delhivery", "awb": "DL889912004", "delivered_days_ago": 10,
+          "delivery_address": "HSR Layout, Bengaluru 560034", "returnable_until_days": 20
+        }
+      ],
+      "returns": []
+    },
+    {
+      "customer_id": "CUST-10003",
+      "name": "Neha Kulkarni",
+      "email": "neha.k@example.com",
+      "phone": "+91-90xxxxxx43",
+      "city": "Mumbai",
+      "pincode": "400052",
+      "membership": {"tier": "plus", "plan": "monthly", "renews_in_days": 11, "auto_renew": true},
+      "loyalty_points": 1560,
+      "lifetime_orders": 12,
+      "preferred_language": "en",
+      "support_tier": "priority",
+      "open_tickets": 0,
+      "orders": [
+        {
+          "order_id": "SS-2026-49002", "placed_days_ago": 1, "status": "packed",
+          "items": [{"sku": "APP-WM7", "name": "AquaWash 7kg Washing Machine", "qty": 1, "price": 27499}],
+          "total": 27499, "payment_method": "emi_6m", "shipping_speed": "standard",
+          "carrier": "Safexpress", "awb": null, "eta_in_days": 4,
+          "last_scan": "Packed at Bhiwandi warehouse", "last_scan_hours_ago": 3,
+          "delivery_address": "Bandra West, Mumbai 400052", "returnable_until_days": 15
+        },
+        {
+          "order_id": "SS-2026-45520", "placed_days_ago": 30, "status": "delivered_disputed",
+          "items": [{"sku": "BOK-SET4", "name": "Classics Box Set (4 books)", "qty": 1, "price": 1999}],
+          "total": 1999, "payment_method": "wallet", "shipping_speed": "standard",
+          "carrier": "India Post", "awb": "IP220114567", "delivered_days_ago": 25,
+          "dispute": {"type": "not_received", "raised_days_ago": 24, "status": "carrier_investigation"},
+          "delivery_address": "Bandra West, Mumbai 400052", "returnable_until_days": 5
+        }
+      ],
+      "returns": [
+        {"return_id": "RET-90233", "order_id": "SS-2026-45120", "status": "picked_up",
+         "reason": "damaged_on_arrival", "amount": 5499, "refund_method": "wallet",
+         "initiated_days_ago": 1, "expected_in_days": 3}
+      ]
+    },
+    {
+      "customer_id": "CUST-10004",
+      "name": "Imran Qureshi",
+      "email": "imran.q@example.com",
+      "phone": "+971-5xxxxxx21",
+      "city": "Dubai",
+      "pincode": "00000",
+      "membership": {"tier": "free", "plan": null, "renews_in_days": null, "auto_renew": false},
+      "loyalty_points": 0,
+      "lifetime_orders": 1,
+      "preferred_language": "en",
+      "support_tier": "standard",
+      "open_tickets": 0,
+      "orders": [
+        {
+          "order_id": "SS-2026-48777", "placed_days_ago": 6, "status": "customs_clearance",
+          "items": [{"sku": "GAM-CTRL2", "name": "PlayGrip Pro Controller", "qty": 1, "price": 5299}],
+          "total": 5299, "payment_method": "credit_card", "shipping_speed": "international",
+          "carrier": "Aramex", "awb": "AR991200334", "eta_in_days": 5,
+          "last_scan": "Held in customs - duty payable by recipient",
+          "last_scan_hours_ago": 19,
+          "delivery_address": "Al Barsha, Dubai", "returnable_until_days": 30
+        }
+      ],
+      "returns": []
+    }
+  ]
+}

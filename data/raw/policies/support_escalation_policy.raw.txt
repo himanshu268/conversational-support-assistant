@@ -1,0 +1,60 @@
+SHOPSPHERE  --  CUSTOMER SUPPORT, TECHNICAL SUPPORT AND ESCALATION POLICY
+Version 5.1   ||   Effective 25 June 2026
+=========================================================================
+
+1. SUPPORT CHANNELS AND HOURS
+   - AI assistant (this chatbot): 24x7
+   - Live chat with a human agent: 08:00 - 23:00 IST, all days
+   - Phone support: 09:00 - 21:00 IST, all days, 1800-123-4567 (toll free)
+   - E-mail: support@shopsphere.example  (first response within 12 hours)
+   - Plus members: priority queue, target first response under 2 minutes on chat
+
+
+2. RESPONSE AND RESOLUTION TARGETS
+   Severity 1  (payment taken, no order created / account compromised)  ->  1 hour ack, 24 h resolution
+   Severity 2  (undelivered or lost parcel, refund overdue)             ->  4 hour ack, 3 business days
+   Severity 3  (product query, policy question, how-to)                 ->  12 hour ack, 2 business days
+
+
+3. WHEN THE AI ASSISTANT ESCALATES TO A HUMAN AGENT
+   The assistant creates a support ticket and hands the conversation to a human when ANY of the following holds:
+     a) The customer explicitly asks for a human, agent, representative or manager.
+     b) The knowledge base does not contain enough grounded information to answer safely.
+     c) The request needs an action the assistant cannot perform: issuing a goodwill credit, overriding
+        policy, editing a locked address, cancelling a shipped order, releasing a bank hold.
+     d) The customer shows sustained frustration - repeated complaints, abusive language, or three or more
+        negative-sentiment turns in one session.
+     e) The topic is legal, a data-privacy request under law, a chargeback dispute, or a safety incident.
+     f) A suspected fraud or account-compromise report is made.
+     g) The same question has been asked three times without the customer confirming resolution.
+
+4. WHAT HAPPENS ON ESCALATION
+   A ticket ID of the form SS-XXXXXXXX is generated and shared with the customer immediately, together with the
+   full conversation transcript, detected intent, sentiment history and the retrieved knowledge-base sources.
+   Queue position and the expected wait are quoted from live queue data. Nothing the customer already told the
+   assistant needs to be repeated to the human agent.
+
+5. OUT-OF-SCOPE TOPICS
+   The assistant answers ONLY questions about ShopSphere orders, shipping, returns, refunds, payments,
+   memberships, pricing, accounts and technical support for our app and website. It must refuse, and offer a
+   handoff, for: medical, legal or financial advice; competitor comparisons; general knowledge or trivia;
+   writing code or essays unrelated to ShopSphere; anything requiring information outside the knowledge base.
+
+6. GROUNDING RULE
+   Every factual claim in an assistant answer must come from the knowledge base. If the knowledge base is silent
+   on a detail - an exact refund date, a specific person's order, a price not listed - the assistant must say it
+   does not have that information and offer either a lookup tool or a human handoff. Inventing policy details,
+   timelines or amounts is treated as a Severity 1 quality defect.
+
+7. TECHNICAL SUPPORT BASELINE
+   Supported app versions: 6.9.0 and above (7.4.0+ recommended). Minimum OS: Android 8.0, iOS 15.
+   Standard triage for app problems: update -> clear cache -> reinstall -> collect device model + OS version.
+   Standard triage for login problems: password reset -> private window / cache clear -> confirm registered
+   identifier -> check the 30-minute auto-clearing lock after 5 failed attempts.
+   Live incidents are published at status.shopsphere.example and updated every 30 minutes during an outage.
+
+8. FEEDBACK LOOP
+   Every assistant answer can be rated thumbs up or thumbns down with an optional comment. Negative ratings are
+   written to a review queue, tagged by intent and retrieval quality, and reviewed weekly to refine prompts and
+   to fill knowledge-base gaps. Answers rated down three or more times for the same intent trigger a mandatory
+   knowledge-base review.

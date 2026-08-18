@@ -1,0 +1,238 @@
+[
+  {
+    "id": "POL-MEMBERSHIP",
+    "title": "ShopSphere Plus Membership & Pricing Terms",
+    "category": "subscription_pricing",
+    "category_label": "Subscription & Pricing",
+    "version": "2.5",
+    "effective_date": "30 June 2026",
+    "source": "membership_pricing_policy.raw.md",
+    "raw_chars": 2293,
+    "clean_chars": 2224,
+    "sections": [
+      {
+        "section_no": null,
+        "heading": "ShopSphere Plus Membership & Pricing Terms - Overview",
+        "body": "SHOPSPHERE PLUS - MEMBERSHIP & PRICING TERMS\nVersion 2.5 | Effective 30 June 2026"
+      },
+      {
+        "section_no": 1,
+        "heading": "Plans and prices (GST included)",
+        "body": "- Plan: Monthly | Price: INR 199 / month | Notes: cancel anytime\n- Plan: Annual | Price: INR 1,499 / year | Notes: saves ~37% vs monthly\n- Plan: Annual Family | Price: INR 2,199 / year | Notes: up to 4 members, same address\n- Plan: Student Annual | Price: INR 899 / year (40% off) | Notes:.edu verification, re-verified yearly"
+      },
+      {
+        "section_no": 2,
+        "heading": "Benefits",
+        "body": "- Free unlimited standard and express shipping, no minimum order value\n- Same-day delivery in 6 metro cities\n- Extended 45-day return window (vs 30 days standard)\n- Early access to sales, typically 24 hours ahead\n- 2x reward points on every order\n- Priority chat support - target first response under 2 minutes\n- Sunday and national-holiday delivery in 6 metro cities\n- INR 29 COD handling fee waived"
+      },
+      {
+        "section_no": 3,
+        "heading": "Free trial",
+        "body": "14-day free trial for first-time members only. A payment method is mandatory. The plan auto-charges when the\ntrial ends unless cancelled before the last trial day. Cancelling during the trial results in zero charge."
+      },
+      {
+        "section_no": 4,
+        "heading": "Auto-renewal",
+        "body": "Auto-renew is ON by default. A reminder e-mail is sent 3 days before every charge. Auto-renew can be\ndisabled at Account -> Membership -> Auto-renew; benefits then continue until the end of the paid period."
+      },
+      {
+        "section_no": 5,
+        "heading": "Cancellation & refunds",
+        "body": "- Cancel at Account -> Membership -> Cancel.\n- Benefits continue until the end of the paid period. No partial-month refunds.\n- Annual plans: full refund if cancelled within 7 days of the charge AND no Plus benefit has been used.\n- After 7 days, or after any benefit use, the annual plan is non-refundable.\n- Monthly plans are not refundable, only cancellable."
+      },
+      {
+        "section_no": 6,
+        "heading": "Pause",
+        "body": "Annual members may pause once per membership year for 1-3 months; the term extends by the paused duration.\nMonthly plans cannot be paused."
+      },
+      {
+        "section_no": 7,
+        "heading": "Business accounts",
+        "body": "ShopSphere Business provides GST invoicing, bulk pricing above 10 units and net-30 terms for approved accounts.\nApply at business.shopsphere.example. Business accounts are billed separately from Plus and the two do not stack."
+      },
+      {
+        "section_no": 8,
+        "heading": "Price changes",
+        "body": "Existing members are notified 30 days before any price change and the new price applies only from the next\nrenewal."
+      }
+    ],
+    "body": "SHOPSPHERE PLUS - MEMBERSHIP & PRICING TERMS\nVersion 2.5 | Effective 30 June 2026\n1. Plans and prices (GST included)\n\n- Plan: Monthly | Price: INR 199 / month | Notes: cancel anytime\n- Plan: Annual | Price: INR 1,499 / year | Notes: saves ~37% vs monthly\n- Plan: Annual Family | Price: INR 2,199 / year | Notes: up to 4 members, same address\n- Plan: Student Annual | Price: INR 899 / year (40% off) | Notes:.edu verification, re-verified yearly\n2. Benefits\n- Free unlimited standard and express shipping, no minimum order value\n- Same-day delivery in 6 metro cities\n- Extended 45-day return window (vs 30 days standard)\n- Early access to sales, typically 24 hours ahead\n- 2x reward points on every order\n- Priority chat support - target first response under 2 minutes\n- Sunday and national-holiday delivery in 6 metro cities\n- INR 29 COD handling fee waived\n3. Free trial\n14-day free trial for first-time members only. A payment method is mandatory. The plan auto-charges when the\ntrial ends unless cancelled before the last trial day. Cancelling during the trial results in zero charge.\n4. Auto-renewal\nAuto-renew is ON by default. A reminder e-mail is sent 3 days before every charge. Auto-renew can be\ndisabled at Account -> Membership -> Auto-renew; benefits then continue until the end of the paid period.\n5. Cancellation & refunds\n- Cancel at Account -> Membership -> Cancel.\n- Benefits continue until the end of the paid period. No partial-month refunds.\n- Annual plans: full refund if cancelled within 7 days of the charge AND no Plus benefit has been used.\n- After 7 days, or after any benefit use, the annual plan is non-refundable.\n- Monthly plans are not refundable, only cancellable.\n6. Pause\nAnnual members may pause once per membership year for 1-3 months; the term extends by the paused duration.\nMonthly plans cannot be paused.\n7. Business accounts\nShopSphere Business provides GST invoicing, bulk pricing above 10 units and net-30 terms for approved accounts.\nApply at business.shopsphere.example. Business accounts are billed separately from Plus and the two do not stack.\n8. Price changes\nExisting members are notified 30 days before any price change and the new price applies only from the next\nrenewal."
+  },
+  {
+    "id": "POL-RETURNS",
+    "title": "Return & Refund Policy",
+    "category": "returns_refunds",
+    "category_label": "Returns, Refunds & Cancellation",
+    "version": "4.2",
+    "effective_date": "20 June 2026",
+    "source": "return_refund_policy.raw.html",
+    "raw_chars": 2815,
+    "clean_chars": 2199,
+    "sections": [
+      {
+        "section_no": null,
+        "heading": "Return & Refund Policy - Overview",
+        "body": "RETURN & REFUND POLICY\n\nVersion 4.2 | Effective 20 June 2026"
+      },
+      {
+        "section_no": 1,
+        "heading": "Return window",
+        "body": "Most products may be returned within 30 calendar days of the delivery timestamp. Electronics and\nappliances carry a 15-day window. ShopSphere Plus members receive an extended 45-day window on all\neligible categories."
+      },
+      {
+        "section_no": 2,
+        "heading": "Non-returnable items",
+        "body": "- Perishable goods, groceries and fresh produce\n\n- Innerwear, swimwear and pierced jewellery\n\n- Opened software, digital downloads and activated gift cards\n\n- Customised or personalised items\n\n- Items marked Final Sale on the product page"
+      },
+      {
+        "section_no": 3,
+        "heading": "Condition requirements",
+        "body": "Returned items must be unused, with original tags, manuals, accessories and - for electronics,\nappliances and footwear - the original packaging. Missing accessories may lead to a deduction of up to\n20% of the item value."
+      },
+      {
+        "section_no": 4,
+        "heading": "Refund timelines (after warehouse quality check)",
+        "body": "Method -> Time\n\nUPI / Wallet -> 1-2 business days\n\nDebit / Credit card -> 3-5 business days\n\nNet banking -> 5-7 business days\n\nCash on delivery (bank transfer) -> 5-7 business days\n\nQuality check itself takes 1-2 business days from pickup."
+      },
+      {
+        "section_no": 5,
+        "heading": "Fees",
+        "body": "Reverse pickup is free on 19,000+ pincodes. There is no restocking fee for defective, damaged or wrong\nitems. Change-of-mind returns on large appliances above INR 25,000 attract a 5% restocking fee.\nThe original INR 49 shipping fee is non-refundable on change-of-mind returns and fully refunded when the\nreturn is caused by our error."
+      },
+      {
+        "section_no": 6,
+        "heading": "Damaged, defective or wrong item",
+        "body": "Report within 48 hours of delivery with 2-3 photographs and, where possible, an unboxing video.\nApproved claims receive a free replacement or a full refund including all fees. No restocking fee applies."
+      },
+      {
+        "section_no": 7,
+        "heading": "Cancellation",
+        "body": "Orders in Processing can be cancelled instantly with a full refund and no fee. Once Packed or\nShipped, cancellation is unavailable - refuse the parcel at the door or return it after delivery.\nRefused parcels are refunded 7-10 days after the item reaches our warehouse."
+      },
+      {
+        "section_no": 8,
+        "heading": "Escalation",
+        "body": "If a refund is not received within the stated timeline, contact support with the order ID and the ARN /\nbank reference. Unresolved cases are escalated to a human refund specialist within one business day."
+      }
+    ],
+    "body": "\nRETURN & REFUND POLICY\n\nVersion 4.2 | Effective 20 June 2026\n\n1. Return window\n\nMost products may be returned within 30 calendar days of the delivery timestamp. Electronics and\nappliances carry a 15-day window. ShopSphere Plus members receive an extended 45-day window on all\neligible categories.\n\n2. Non-returnable items\n\n- Perishable goods, groceries and fresh produce\n\n- Innerwear, swimwear and pierced jewellery\n\n- Opened software, digital downloads and activated gift cards\n\n- Customised or personalised items\n\n- Items marked Final Sale on the product page\n\n3. Condition requirements\n\nReturned items must be unused, with original tags, manuals, accessories and - for electronics,\nappliances and footwear - the original packaging. Missing accessories may lead to a deduction of up to\n20% of the item value.\n\n4. Refund timelines (after warehouse quality check)\n\nMethod -> Time\n\nUPI / Wallet -> 1-2 business days\n\nDebit / Credit card -> 3-5 business days\n\nNet banking -> 5-7 business days\n\nCash on delivery (bank transfer) -> 5-7 business days\n\nQuality check itself takes 1-2 business days from pickup.\n\n5. Fees\n\nReverse pickup is free on 19,000+ pincodes. There is no restocking fee for defective, damaged or wrong\nitems. Change-of-mind returns on large appliances above INR 25,000 attract a 5% restocking fee.\nThe original INR 49 shipping fee is non-refundable on change-of-mind returns and fully refunded when the\nreturn is caused by our error.\n\n6. Damaged, defective or wrong item\n\nReport within 48 hours of delivery with 2-3 photographs and, where possible, an unboxing video.\nApproved claims receive a free replacement or a full refund including all fees. No restocking fee applies.\n\n7. Cancellation\n\nOrders in Processing can be cancelled instantly with a full refund and no fee. Once Packed or\nShipped, cancellation is unavailable - refuse the parcel at the door or return it after delivery.\nRefused parcels are refunded 7-10 days after the item reaches our warehouse.\n\n8. Escalation\n\nIf a refund is not received within the stated timeline, contact support with the order ID and the ARN /\nbank reference. Unresolved cases are escalated to a human refund specialist within one business day."
+  },
+  {
+    "id": "POL-SHIPPING",
+    "title": "Shipping & Delivery Policy",
+    "category": "shipping",
+    "category_label": "Shipping & Delivery",
+    "version": "3.8",
+    "effective_date": "11 June 2026",
+    "source": "shipping_delivery_policy.raw.html",
+    "raw_chars": 2685,
+    "clean_chars": 2270,
+    "sections": [
+      {
+        "section_no": null,
+        "heading": "Shipping & Delivery Policy - Overview",
+        "body": "SHIPPING & DELIVERY POLICY\n\nVersion 3.8 | Effective 11 June 2026"
+      },
+      {
+        "section_no": 1,
+        "heading": "Speeds and fees",
+        "body": "- Standard - 3-5 business days metro, 5-8 business days non-metro. INR 49 flat; free above INR 499.\n\n- Express - 1-2 business days. INR 99 flat.\n\n- Same-day - order before 11:00 AM, 6 cities (Mumbai, Delhi NCR, Bengaluru, Hyderabad, Chennai, Pune). INR 149 flat.\n\n- ShopSphere Plus - free standard and express with no minimum order value."
+      },
+      {
+        "section_no": 2,
+        "heading": "Dispatch and tracking",
+        "body": "Orders placed before 6:00 PM on a business day are dispatched the same day. A tracking link is sent by e-mail\nand SMS within 2 hours of dispatch. Carrier systems can take up to 24 hours to register a new AWB, so a\nfreshly issued tracking number may not resolve immediately. Tracking milestones refresh every 3-4 hours."
+      },
+      {
+        "section_no": 3,
+        "heading": "Delivery attempts",
+        "body": "The courier attempts delivery on 3 consecutive days. After 3 failed attempts the parcel is returned to\norigin and the order is auto-refunded within 7-10 days. Non-members may reschedule once from the tracking page\nafter the first failed attempt; Plus members may choose a delivery date up to 7 days ahead at checkout."
+      },
+      {
+        "section_no": 4,
+        "heading": "Address changes",
+        "body": "The delivery address can be edited only while the order is in Processing. After the order is\nPacked, the address is locked by the carrier. Self-pickup from the nearest hub can be arranged instead."
+      },
+      {
+        "section_no": 5,
+        "heading": "Split shipments",
+        "body": "Multi-item orders may ship from different warehouses and arrive separately, each with its own AWB and ETA.\nA shipment marked delivered with a missing item must be reported within 48 hours."
+      },
+      {
+        "section_no": 6,
+        "heading": "Lost or missing parcels",
+        "body": "A parcel marked delivered but not received must be disputed within 48 hours. We open a carrier\ninvestigation lasting 2-3 business days; if the parcel is not located we issue a full refund or a free\nreplacement at the customer's choice."
+      },
+      {
+        "section_no": 7,
+        "heading": "International",
+        "body": "We ship to India, UAE, Singapore and Malaysia. Transit is 7-14 business days. Customs duties and import taxes\nare payable by the recipient. Bulky appliances and loose lithium-battery items cannot be shipped internationally."
+      },
+      {
+        "section_no": 8,
+        "heading": "Cash on delivery",
+        "body": "Available on 14,000+ pincodes for order values up to INR 20,000, with a INR 29 handling fee that is waived for\nPlus members. COD is unavailable for high-value electronics and all international orders."
+      }
+    ],
+    "body": "SHIPPING & DELIVERY POLICY\n\nVersion 3.8 | Effective 11 June 2026\n\n1. Speeds and fees\n\n- Standard - 3-5 business days metro, 5-8 business days non-metro. INR 49 flat; free above INR 499.\n\n- Express - 1-2 business days. INR 99 flat.\n\n- Same-day - order before 11:00 AM, 6 cities (Mumbai, Delhi NCR, Bengaluru, Hyderabad, Chennai, Pune). INR 149 flat.\n\n- ShopSphere Plus - free standard and express with no minimum order value.\n\n2. Dispatch and tracking\n\nOrders placed before 6:00 PM on a business day are dispatched the same day. A tracking link is sent by e-mail\nand SMS within 2 hours of dispatch. Carrier systems can take up to 24 hours to register a new AWB, so a\nfreshly issued tracking number may not resolve immediately. Tracking milestones refresh every 3-4 hours.\n\n3. Delivery attempts\n\nThe courier attempts delivery on 3 consecutive days. After 3 failed attempts the parcel is returned to\norigin and the order is auto-refunded within 7-10 days. Non-members may reschedule once from the tracking page\nafter the first failed attempt; Plus members may choose a delivery date up to 7 days ahead at checkout.\n\n4. Address changes\n\nThe delivery address can be edited only while the order is in Processing. After the order is\nPacked, the address is locked by the carrier. Self-pickup from the nearest hub can be arranged instead.\n\n5. Split shipments\n\nMulti-item orders may ship from different warehouses and arrive separately, each with its own AWB and ETA.\nA shipment marked delivered with a missing item must be reported within 48 hours.\n\n6. Lost or missing parcels\n\nA parcel marked delivered but not received must be disputed within 48 hours. We open a carrier\ninvestigation lasting 2-3 business days; if the parcel is not located we issue a full refund or a free\nreplacement at the customer's choice.\n\n7. International\n\nWe ship to India, UAE, Singapore and Malaysia. Transit is 7-14 business days. Customs duties and import taxes\nare payable by the recipient. Bulky appliances and loose lithium-battery items cannot be shipped internationally.\n\n8. Cash on delivery\n\nAvailable on 14,000+ pincodes for order values up to INR 20,000, with a INR 29 handling fee that is waived for\nPlus members. COD is unavailable for high-value electronics and all international orders."
+  },
+  {
+    "id": "POL-SUPPORT",
+    "title": "Customer Support & Escalation Policy",
+    "category": "technical_support",
+    "category_label": "Technical Support",
+    "version": "5.1",
+    "effective_date": "25 June 2026",
+    "source": "support_escalation_policy.raw.txt",
+    "raw_chars": 4072,
+    "clean_chars": 3740,
+    "sections": [
+      {
+        "section_no": null,
+        "heading": "Customer Support & Escalation Policy - Overview",
+        "body": "Version 5.1 || Effective 25 June 2026"
+      },
+      {
+        "section_no": 1,
+        "heading": "Support Channels and Hours",
+        "body": "- AI assistant (this chatbot): 24x7\n- Live chat with a human agent: 08:00 - 23:00 IST, all days\n- Phone support: 09:00 - 21:00 IST, all days, 1800-123-4567 (toll free)\n- E-mail: support@shopsphere.example (first response within 12 hours)\n- Plus members: priority queue, target first response under 2 minutes on chat"
+      },
+      {
+        "section_no": 2,
+        "heading": "Response and Resolution Targets",
+        "body": "Severity 1 (payment taken, no order created / account compromised) -> 1 hour ack, 24 h resolution\nSeverity 2 (undelivered or lost parcel, refund overdue) -> 4 hour ack, 3 business days\nSeverity 3 (product query, policy question, how-to) -> 12 hour ack, 2 business days"
+      },
+      {
+        "section_no": 3,
+        "heading": "When the AI Assistant Escalates to a Human Agent",
+        "body": "The assistant creates a support ticket and hands the conversation to a human when ANY of the following holds:\na) The customer explicitly asks for a human, agent, representative or manager.\nb) The knowledge base does not contain enough grounded information to answer safely.\nc) The request needs an action the assistant cannot perform: issuing a goodwill credit, overriding\npolicy, editing a locked address, cancelling a shipped order, releasing a bank hold.\nd) The customer shows sustained frustration - repeated complaints, abusive language, or three or more\nnegative-sentiment turns in one session.\ne) The topic is legal, a data-privacy request under law, a chargeback dispute, or a safety incident.\nf) A suspected fraud or account-compromise report is made.\ng) The same question has been asked three times without the customer confirming resolution."
+      },
+      {
+        "section_no": 4,
+        "heading": "What Happens on Escalation",
+        "body": "A ticket ID of the form SS-XXXXXXXX is generated and shared with the customer immediately, together with the\nfull conversation transcript, detected intent, sentiment history and the retrieved knowledge-base sources.\nQueue position and the expected wait are quoted from live queue data. Nothing the customer already told the\nassistant needs to be repeated to the human agent."
+      },
+      {
+        "section_no": 5,
+        "heading": "Out-of-scope Topics",
+        "body": "The assistant answers ONLY questions about ShopSphere orders, shipping, returns, refunds, payments,\nmemberships, pricing, accounts and technical support for our app and website. It must refuse, and offer a\nhandoff, for: medical, legal or financial advice; competitor comparisons; general knowledge or trivia;\nwriting code or essays unrelated to ShopSphere; anything requiring information outside the knowledge base."
+      },
+      {
+        "section_no": 6,
+        "heading": "Grounding Rule",
+        "body": "Every factual claim in an assistant answer must come from the knowledge base. If the knowledge base is silent\non a detail - an exact refund date, a specific person's order, a price not listed - the assistant must say it\ndoes not have that information and offer either a lookup tool or a human handoff. Inventing policy details,\ntimelines or amounts is treated as a Severity 1 quality defect."
+      },
+      {
+        "section_no": 7,
+        "heading": "Technical Support Baseline",
+        "body": "Supported app versions: 6.9.0 and above (7.4.0+ recommended). Minimum OS: Android 8.0, iOS 15.\nStandard triage for app problems: update -> clear cache -> reinstall -> collect device model + OS version.\nStandard triage for login problems: password reset -> private window / cache clear -> confirm registered\nidentifier -> check the 30-minute auto-clearing lock after 5 failed attempts.\nLive incidents are published at status.shopsphere.example and updated every 30 minutes during an outage."
+      },
+      {
+        "section_no": 8,
+        "heading": "Feedback Loop",
+        "body": "Every assistant answer can be rated thumbs up or thumbs down with an optional comment. Negative ratings are\nwritten to a review queue, tagged by intent and retrieval quality, and reviewed weekly to refine prompts and\nto fill knowledge-base gaps. Answers rated down three or more times for the same intent trigger a mandatory\nknowledge-base review."
+      }
+    ],
+    "body": "\nVersion 5.1 || Effective 25 June 2026\n\n1. SUPPORT CHANNELS AND HOURS\n- AI assistant (this chatbot): 24x7\n- Live chat with a human agent: 08:00 - 23:00 IST, all days\n- Phone support: 09:00 - 21:00 IST, all days, 1800-123-4567 (toll free)\n- E-mail: support@shopsphere.example (first response within 12 hours)\n- Plus members: priority queue, target first response under 2 minutes on chat\n\n2. RESPONSE AND RESOLUTION TARGETS\nSeverity 1 (payment taken, no order created / account compromised) -> 1 hour ack, 24 h resolution\nSeverity 2 (undelivered or lost parcel, refund overdue) -> 4 hour ack, 3 business days\nSeverity 3 (product query, policy question, how-to) -> 12 hour ack, 2 business days\n\n3. WHEN THE AI ASSISTANT ESCALATES TO A HUMAN AGENT\nThe assistant creates a support ticket and hands the conversation to a human when ANY of the following holds:\na) The customer explicitly asks for a human, agent, representative or manager.\nb) The knowledge base does not contain enough grounded information to answer safely.\nc) The request needs an action the assistant cannot perform: issuing a goodwill credit, overriding\npolicy, editing a locked address, cancelling a shipped order, releasing a bank hold.\nd) The customer shows sustained frustration - repeated complaints, abusive language, or three or more\nnegative-sentiment turns in one session.\ne) The topic is legal, a data-privacy request under law, a chargeback dispute, or a safety incident.\nf) A suspected fraud or account-compromise report is made.\ng) The same question has been asked three times without the customer confirming resolution.\n\n4. WHAT HAPPENS ON ESCALATION\nA ticket ID of the form SS-XXXXXXXX is generated and shared with the customer immediately, together with the\nfull conversation transcript, detected intent, sentiment history and the retrieved knowledge-base sources.\nQueue position and the expected wait are quoted from live queue data. Nothing the customer already told the\nassistant needs to be repeated to the human agent.\n\n5. OUT-OF-SCOPE TOPICS\nThe assistant answers ONLY questions about ShopSphere orders, shipping, returns, refunds, payments,\nmemberships, pricing, accounts and technical support for our app and website. It must refuse, and offer a\nhandoff, for: medical, legal or financial advice; competitor comparisons; general knowledge or trivia;\nwriting code or essays unrelated to ShopSphere; anything requiring information outside the knowledge base.\n\n6. GROUNDING RULE\nEvery factual claim in an assistant answer must come from the knowledge base. If the knowledge base is silent\non a detail - an exact refund date, a specific person's order, a price not listed - the assistant must say it\ndoes not have that information and offer either a lookup tool or a human handoff. Inventing policy details,\ntimelines or amounts is treated as a Severity 1 quality defect.\n\n7. TECHNICAL SUPPORT BASELINE\nSupported app versions: 6.9.0 and above (7.4.0+ recommended). Minimum OS: Android 8.0, iOS 15.\nStandard triage for app problems: update -> clear cache -> reinstall -> collect device model + OS version.\nStandard triage for login problems: password reset -> private window / cache clear -> confirm registered\nidentifier -> check the 30-minute auto-clearing lock after 5 failed attempts.\nLive incidents are published at status.shopsphere.example and updated every 30 minutes during an outage.\n\n8. FEEDBACK LOOP\nEvery assistant answer can be rated thumbs up or thumbs down with an optional comment. Negative ratings are\nwritten to a review queue, tagged by intent and retrieval quality, and reviewed weekly to refine prompts and\nto fill knowledge-base gaps. Answers rated down three or more times for the same intent trigger a mandatory\nknowledge-base review."
+  }
+]

@@ -1,0 +1,732 @@
+[
+  {
+    "id": "FAQ-001",
+    "category": "order_tracking",
+    "category_label": "Order Tracking & Delivery Status",
+    "question": "How do i track my order?",
+    "answer": "You can track your order from My Orders → select the order → Track Shipment. We e-mail & SMS a tracking link within 2 hours of dispatch. Tracking updates every 3-4 hours.",
+    "tags": [
+      "track",
+      "tracking",
+      "where is my order"
+    ],
+    "last_updated": "2026-05-02",
+    "source": "faqs_raw.csv",
+    "char_len": 170
+  },
+  {
+    "id": "FAQ-002",
+    "category": "order_tracking",
+    "category_label": "Order Tracking & Delivery Status",
+    "question": "Why is my tracking number not working?",
+    "answer": "Carrier systems take up to 24 hours to register a new AWB. If the link still fails after 24 hours, the parcel may not have been scanned at the hub - contact support with your order ID and we will re-check.",
+    "tags": [
+      "awb",
+      "tracking not working"
+    ],
+    "last_updated": "2026-04-18",
+    "source": "faqs_raw.csv",
+    "char_len": 205
+  },
+  {
+    "id": "FAQ-003",
+    "category": "order_tracking",
+    "category_label": "Order Tracking & Delivery Status",
+    "question": "How long does delivery take?",
+    "answer": "Standard delivery is 3-5 business days for metro pincodes and 5-8 business days for non‐metro. Express delivery is 1-2 business days. Same-day delivery is available in 6 cities for orders placed before 11:00 AM.",
+    "tags": [
+      "delivery time",
+      "eta",
+      "how many days"
+    ],
+    "last_updated": "2026-06-11",
+    "source": "faqs_raw.csv",
+    "char_len": 211
+  },
+  {
+    "id": "FAQ-004",
+    "category": "order_tracking",
+    "category_label": "Order Tracking & Delivery Status",
+    "question": "My order says delivered but i did not receive it",
+    "answer": "Please raise a Delivery Dispute within 48 hours of the delivered timestamp. We open a carrier investigation (2-3 business days) and if the parcel is not located we issue a full refund or free replacement.",
+    "tags": [
+      "delivered but missing",
+      "lost parcel",
+      "not received"
+    ],
+    "last_updated": "2026-03-27",
+    "source": "faqs_raw.csv",
+    "char_len": 204
+  },
+  {
+    "id": "FAQ-005",
+    "category": "order_tracking",
+    "category_label": "Order Tracking & Delivery Status",
+    "question": "Can i change the delivery address after ordering?",
+    "answer": "Address can be edited only while the order status is Processing. Once the order is Packed the address is locked by the carrier. You may instead ask the courier to hold the parcel at the nearest hub for self-pickup.",
+    "tags": [
+      "change address",
+      "edit address"
+    ],
+    "last_updated": "2026-05-30",
+    "source": "faqs_raw.csv",
+    "char_len": 214
+  },
+  {
+    "id": "FAQ-006",
+    "category": "order_tracking",
+    "category_label": "Order Tracking & Delivery Status",
+    "question": "How do I cancel an order that has already shipped?",
+    "answer": "Shipped orders cannot be cancelled from the app. Refuse the parcel at the door, or accept it and start a return within 30 days. Refused parcels are refunded once the item reaches our warehouse (7-10 days).",
+    "tags": [
+      "cancel shipped order",
+      "refuse delivery"
+    ],
+    "last_updated": "2026-06-02",
+    "source": "faqs_raw.csv",
+    "char_len": 205
+  },
+  {
+    "id": "FAQ-007",
+    "category": "order_tracking",
+    "category_label": "Order Tracking & Delivery Status",
+    "question": "Do you deliver on weekends and holidays?",
+    "answer": "Standard and Express parcels are delivered Monday-Saturday. Sunday and national-holiday delivery is available only for ShopSphere Plus members in 6 metro cities.",
+    "tags": [
+      "sunday",
+      "weekend delivery"
+    ],
+    "last_updated": "2026-01-15",
+    "source": "faqs_raw.csv",
+    "char_len": 161
+  },
+  {
+    "id": "FAQ-008",
+    "category": "order_tracking",
+    "category_label": "Order Tracking & Delivery Status",
+    "question": "I ordered 3 items but only 1 arrived?",
+    "answer": "Multi-item orders are often split into separate shipments from different warehouses. Check My Orders - each shipment has its own tracking number and ETA. If a shipment shows delivered but is missing an item, report it within 48 hours.",
+    "tags": [
+      "missing item",
+      "partial delivery",
+      "split shipment"
+    ],
+    "last_updated": "2026-04-04",
+    "source": "faqs_raw.csv",
+    "char_len": 234
+  },
+  {
+    "id": "FAQ-008b",
+    "category": "order_tracking",
+    "category_label": "Order Tracking & Delivery Status",
+    "question": "My order is delayed / stuck at the same status for days, what do i do?",
+    "answer": "If a shipment has had no new scan for 48 hours, or is past its promised ETA, raise a Delay Complaint from the tracking page - we chase the carrier and reply within 24 hours. Standard delivery is 3-5 business days metro and 5-8 non-metro, so a parcel is only formally late after those windows. If the parcel is not located within 3 business days we offer a full refund or a free replacement.",
+    "tags": [
+      "delayed",
+      "late",
+      "no update",
+      "not moving",
+      "stuck",
+      "taking too long"
+    ],
+    "last_updated": "2026-06-11",
+    "source": "faqs_raw.csv",
+    "char_len": 390
+  },
+  {
+    "id": "FAQ-009",
+    "category": "returns_refunds",
+    "category_label": "Returns, Refunds & Cancellation",
+    "question": "What is your return policy?",
+    "answer": "Most items can be returned within 30 days of delivery if unused, in original packaging, with all tags and accessories. Electronics have a 15-day window. Perishables, innerwear, opened software and gift cards are non-returnable.",
+    "tags": [
+      "30 days",
+      "return policy",
+      "returns"
+    ],
+    "last_updated": "2026-06-20",
+    "source": "faqs_raw.csv",
+    "char_len": 227
+  },
+  {
+    "id": "FAQ-010",
+    "category": "returns_refunds",
+    "category_label": "Returns, Refunds & Cancellation",
+    "question": "How do i start a return?",
+    "answer": "Go to My Orders → Return / Replace → pick a reason → choose pickup slot. A QR code is e-mailed to you; hand the sealed parcel with the QR to the pickup agent. Free reverse pickup on 19,000+ pincodes.",
+    "tags": [
+      "initiate return",
+      "reverse pickup",
+      "start return"
+    ],
+    "last_updated": "2026-06-20",
+    "source": "faqs_raw.csv",
+    "char_len": 199
+  },
+  {
+    "id": "FAQ-011",
+    "category": "returns_refunds",
+    "category_label": "Returns, Refunds & Cancellation",
+    "question": "How long does a refund take?",
+    "answer": "Refund is initiated after quality check at our warehouse (1-2 business days from pickup). After initiation: UPI & wallets 1-2 business days, debit/credit card 3-5 business days, net-banking 5-7 business days, cash-on-delivery via bank transfer 5-7 business days.",
+    "tags": [
+      "money back",
+      "refund duration",
+      "refund time"
+    ],
+    "last_updated": "2026-06-20",
+    "source": "faqs_raw.csv",
+    "char_len": 262
+  },
+  {
+    "id": "FAQ-012",
+    "category": "returns_refunds",
+    "category_label": "Returns, Refunds & Cancellation",
+    "question": "Can i get a refund without the original packaging?",
+    "answer": "Original packaging is required for electronics, appliances and footwear. For apparel we accept returns without the outer box if tags are intact. Missing accessories or manuals lead to a deduction of up to 20% of the item value.",
+    "tags": [
+      "no box",
+      "packaging"
+    ],
+    "last_updated": "2026-02-08",
+    "source": "faqs_raw.csv",
+    "char_len": 227
+  },
+  {
+    "id": "FAQ-013",
+    "category": "returns_refunds",
+    "category_label": "Returns, Refunds & Cancellation",
+    "question": "I received a damaged / defective product?",
+    "answer": "Report within 48 hours of delivery via Report an Issue and upload 2-3 photos plus one unboxing video if available. Damaged items get a free replacement or full refund and never incur a restocking fee.",
+    "tags": [
+      "broken item",
+      "damaged",
+      "defective"
+    ],
+    "last_updated": "2026-05-14",
+    "source": "faqs_raw.csv",
+    "char_len": 200
+  },
+  {
+    "id": "FAQ-014",
+    "category": "returns_refunds",
+    "category_label": "Returns, Refunds & Cancellation",
+    "question": "Is there a restocking fee?",
+    "answer": "No restocking fee for defective, damaged or wrong items. For change-of-mind returns on large appliances above INR 25,000 a 5% restocking fee applies. All other change-of-mind returns are free.",
+    "tags": [
+      "charges",
+      "restocking fee"
+    ],
+    "last_updated": "2026-02-08",
+    "source": "faqs_raw.csv",
+    "char_len": 192
+  },
+  {
+    "id": "FAQ-015",
+    "category": "returns_refunds",
+    "category_label": "Returns, Refunds & Cancellation",
+    "question": "Can i exchange for a different size instead of refund?",
+    "answer": "Yes - choose Replace instead of Return and select the new size. Exchange is subject to stock; if the size is unavailable the request auto-converts to a refund. One exchange per order line.",
+    "tags": [
+      "different size",
+      "exchange",
+      "replace"
+    ],
+    "last_updated": "2026-03-19",
+    "source": "faqs_raw.csv",
+    "char_len": 188
+  },
+  {
+    "id": "FAQ-016",
+    "category": "returns_refunds",
+    "category_label": "Returns, Refunds & Cancellation",
+    "question": "How do i cancel my order?",
+    "answer": "Orders in Processing can be cancelled instantly from My Orders → Cancel with a full refund and no fee. Orders already Packed or Shipped cannot be cancelled - refuse delivery or return after delivery.",
+    "tags": [
+      "cancel order",
+      "cancellation"
+    ],
+    "last_updated": "2026-06-02",
+    "source": "faqs_raw.csv",
+    "char_len": 199
+  },
+  {
+    "id": "FAQ-017",
+    "category": "returns_refunds",
+    "category_label": "Returns, Refunds & Cancellation",
+    "question": "Do you refund the shipping fee too?",
+    "answer": "Shipping fees are refunded in full when the return is due to our error (damaged, defective, wrong item). For change-of-mind returns the original shipping fee of INR 49 is non-refundable.",
+    "tags": [
+      "delivery fee",
+      "shipping refund"
+    ],
+    "last_updated": "2026-02-08",
+    "source": "faqs_raw.csv",
+    "char_len": 186
+  },
+  {
+    "id": "FAQ-018",
+    "category": "shipping",
+    "category_label": "Shipping & Delivery",
+    "question": "How much does shipping cost?",
+    "answer": "Orders above INR 499 ship free. Below INR 499 a flat INR 49 standard shipping fee applies. Express is INR 99 flat, same-day is INR 149 flat. ShopSphere Plus members get free standard and express shipping with no minimum.",
+    "tags": [
+      "delivery charge",
+      "free shipping",
+      "shipping cost"
+    ],
+    "last_updated": "2026-06-11",
+    "source": "faqs_raw.csv",
+    "char_len": 220
+  },
+  {
+    "id": "FAQ-019",
+    "category": "shipping",
+    "category_label": "Shipping & Delivery",
+    "question": "Do you ship internationally?",
+    "answer": "We currently ship to India, UAE, Singapore and Malaysia. International orders take 7-14 business days and customs duties are payable by the recipient. Bulky appliances and lithium-battery items cannot be shipped internationally.",
+    "tags": [
+      "abroad",
+      "international",
+      "overseas"
+    ],
+    "last_updated": "2026-01-15",
+    "source": "faqs_raw.csv",
+    "char_len": 228
+  },
+  {
+    "id": "FAQ-020",
+    "category": "shipping",
+    "category_label": "Shipping & Delivery",
+    "question": "Which pincodes do you serve",
+    "answer": "We deliver to 19,000+ pincodes in India. Enter your pincode on the product page to see availability and ETA before checkout. A few remote and restricted-area pincodes are serviced only by surface transport (8-10 days).",
+    "tags": [
+      "area",
+      "pincode",
+      "serviceability"
+    ],
+    "last_updated": "2026-01-15",
+    "source": "faqs_raw.csv",
+    "char_len": 218
+  },
+  {
+    "id": "FAQ-021",
+    "category": "shipping",
+    "category_label": "Shipping & Delivery",
+    "question": "Can i schedule delivery for a specific date?",
+    "answer": "Plus members can pick a delivery date up to 7 days ahead at checkout. Non-members can reschedule once, from the tracking page, after the first delivery attempt.",
+    "tags": [
+      "schedule delivery",
+      "specific date"
+    ],
+    "last_updated": "2026-05-30",
+    "source": "faqs_raw.csv",
+    "char_len": 160
+  },
+  {
+    "id": "FAQ-022",
+    "category": "shipping",
+    "category_label": "Shipping & Delivery",
+    "question": "What happens if i miss the delivery?",
+    "answer": "The courier makes 3 attempts on consecutive days. After 3 failed attempts the parcel returns to our warehouse and we auto-refund the order (minus shipping for change-of-mind refusals) within 7-10 days.",
+    "tags": [
+      "failed attempt",
+      "missed delivery"
+    ],
+    "last_updated": "2026-04-18",
+    "source": "faqs_raw.csv",
+    "char_len": 201
+  },
+  {
+    "id": "FAQ-023",
+    "category": "shipping",
+    "category_label": "Shipping & Delivery",
+    "question": "Is cash on delivery available?",
+    "answer": "COD is available on 14,000+ pincodes for orders up to INR 20,000. A INR 29 COD handling fee applies and is waived for Plus members. COD is not available for high-value electronics or international orders.",
+    "tags": [
+      "cash on delivery",
+      "cod"
+    ],
+    "last_updated": "2026-03-05",
+    "source": "faqs_raw.csv",
+    "char_len": 204
+  },
+  {
+    "id": "FAQ-024",
+    "category": "technical_support",
+    "category_label": "Technical Support",
+    "question": "I cannot log in to my account?",
+    "answer": "Try these in order: (1) reset password via Forgot Password, (2) clear app cache or use a private browser window, (3) confirm you are using the same e-mail or phone used at signup, (4) check that the account is not locked after 5 failed attempts - locks auto-clear in 30 minutes.",
+    "tags": [
+      "can't log in",
+      "login",
+      "sign in"
+    ],
+    "last_updated": "2026-06-25",
+    "source": "faqs_raw.csv",
+    "char_len": 278
+  },
+  {
+    "id": "FAQ-025",
+    "category": "technical_support",
+    "category_label": "Technical Support",
+    "question": "The app keeps crashing on launch",
+    "answer": "Update to the latest version (7.4.0+), then clear cache in Settings → Storage. If it still crashes, reinstall the app. Android 8.0+ and iOS 15+ are required. Send us your device model and OS version if the crash persists.",
+    "tags": [
+      "app crash",
+      "crashing",
+      "freeze"
+    ],
+    "last_updated": "2026-06-25",
+    "source": "faqs_raw.csv",
+    "char_len": 221
+  },
+  {
+    "id": "FAQ-026",
+    "category": "technical_support",
+    "category_label": "Technical Support",
+    "question": "Payment failed but money was deducted",
+    "answer": "Failed-payment amounts are auto-reversed by the bank within 5-7 business days without any action from you. If your order was not created, no charge is captured - the amount you see is a pre-authorisation hold. Share the bank reference number if it is not reversed after 7 days.",
+    "tags": [
+      "debited",
+      "money deducted",
+      "payment failed"
+    ],
+    "last_updated": "2026-06-25",
+    "source": "faqs_raw.csv",
+    "char_len": 277
+  },
+  {
+    "id": "FAQ-027",
+    "category": "technical_support",
+    "category_label": "Technical Support",
+    "question": "I am not receiving otp?",
+    "answer": "OTP delays are usually carrier-side. Wait 60 seconds and press Resend, check your DND/spam settings, ensure the number is not on a DND full-block, and try the Call me with OTP option. WhatsApp OTP is available as a fallback.",
+    "tags": [
+      "otp",
+      "verification code"
+    ],
+    "last_updated": "2026-04-22",
+    "source": "faqs_raw.csv",
+    "char_len": 224
+  },
+  {
+    "id": "FAQ-028",
+    "category": "technical_support",
+    "category_label": "Technical Support",
+    "question": "Promo code is not applying at checkout",
+    "answer": "Check: the code is still valid, the cart meets the minimum order value, the items are not already discounted, the code is single-use and not already redeemed, and only one code can apply per order. Bank-offer codes need the matching card.",
+    "tags": [
+      "coupon not working",
+      "discount code",
+      "promo code"
+    ],
+    "last_updated": "2026-05-08",
+    "source": "faqs_raw.csv",
+    "char_len": 238
+  },
+  {
+    "id": "FAQ-029",
+    "category": "technical_support",
+    "category_label": "Technical Support",
+    "question": "Website is very slow / pages not loading",
+    "answer": "This is usually a local network or cache issue. Hard-refresh the page, disable browser extensions, try another network, and check status.shopsphere.example for live incidents. We publish incident updates every 30 minutes during an outage.",
+    "tags": [
+      "not loading",
+      "slow",
+      "website down"
+    ],
+    "last_updated": "2026-06-25",
+    "source": "faqs_raw.csv",
+    "char_len": 238
+  },
+  {
+    "id": "FAQ-030",
+    "category": "technical_support",
+    "category_label": "Technical Support",
+    "question": "How do i update the app?",
+    "answer": "Open the Play Store or App Store, search ShopSphere, and tap Update. Enable auto-update to always get security patches. The oldest supported version is 6.9.0; older builds are blocked from checkout.",
+    "tags": [
+      "new version",
+      "update app"
+    ],
+    "last_updated": "2026-06-25",
+    "source": "faqs_raw.csv",
+    "char_len": 198
+  },
+  {
+    "id": "FAQ-031",
+    "category": "technical_support",
+    "category_label": "Technical Support",
+    "question": "I can't apply my gift card at checkout?",
+    "answer": "Gift cards must be added to Wallet → Gift Cards before checkout and can only be used on prepaid orders. One gift card per order; unused balance stays in the wallet and expires 12 months after issue.",
+    "tags": [
+      "gift card",
+      "voucher"
+    ],
+    "last_updated": "2026-03-05",
+    "source": "faqs_raw.csv",
+    "char_len": 198
+  },
+  {
+    "id": "FAQ-032",
+    "category": "subscription_pricing",
+    "category_label": "Subscription & Pricing",
+    "question": "What is ShopSphere Plus?",
+    "answer": "ShopSphere Plus is our paid membership: free unlimited standard & express shipping, same-day delivery in 6 cities, an extended 45-day return window, early access to sales, 2x reward points and priority chat support.",
+    "tags": [
+      "benefits",
+      "membership",
+      "plus"
+    ],
+    "last_updated": "2026-06-30",
+    "source": "faqs_raw.csv",
+    "char_len": 215
+  },
+  {
+    "id": "FAQ-033",
+    "category": "subscription_pricing",
+    "category_label": "Subscription & Pricing",
+    "question": "How much does ShopSphere Plus cost?",
+    "answer": "Monthly INR 199/month, Annual INR 1,499/year (saves ~37%), Annual Family (up to 4 members) INR 2,199/year. Students get 40% off the annual plan with valid.edu verification. Prices include GST.",
+    "tags": [
+      "cost",
+      "plus pricing",
+      "price"
+    ],
+    "last_updated": "2026-06-30",
+    "source": "faqs_raw.csv",
+    "char_len": 192
+  },
+  {
+    "id": "FAQ-033b",
+    "category": "subscription_pricing",
+    "category_label": "Subscription & Pricing",
+    "question": "Is there a free trial for Plus?",
+    "answer": "Yes - a 14-day free trial for first-time members. A payment method is required and we auto-charge when the trial ends unless you cancel. Cancel any time during the trial for zero charge.",
+    "tags": [
+      "free trial",
+      "trial"
+    ],
+    "last_updated": "2026-06-30",
+    "source": "faqs_raw.csv",
+    "char_len": 186
+  },
+  {
+    "id": "FAQ-034",
+    "category": "subscription_pricing",
+    "category_label": "Subscription & Pricing",
+    "question": "How do i cancel my Plus membership?",
+    "answer": "Account → Membership → Cancel. Benefits continue until the end of the paid period; there is no partial-month refund. Cancel within 7 days of a fresh annual charge and use no benefits for a full refund.",
+    "tags": [
+      "cancel membership",
+      "cancel plus",
+      "unsubscribe"
+    ],
+    "last_updated": "2026-06-30",
+    "source": "faqs_raw.csv",
+    "char_len": 201
+  },
+  {
+    "id": "FAQ-035",
+    "category": "subscription_pricing",
+    "category_label": "Subscription & Pricing",
+    "question": "Can i pause my membership instead of cancelling?",
+    "answer": "Annual members can pause once per year for 1-3 months. The remaining term extends by the paused duration. Monthly plans cannot be paused, only cancelled.",
+    "tags": [
+      "hold",
+      "pause membership"
+    ],
+    "last_updated": "2026-06-30",
+    "source": "faqs_raw.csv",
+    "char_len": 153
+  },
+  {
+    "id": "FAQ-036",
+    "category": "subscription_pricing",
+    "category_label": "Subscription & Pricing",
+    "question": "Will my membership auto renew?",
+    "answer": "Yes. Auto-renew is on by default and we e-mail a reminder 3 days before each charge. Turn it off in Account → Membership → Auto-renew and keep benefits until the period ends.",
+    "tags": [
+      "auto renew",
+      "renewal"
+    ],
+    "last_updated": "2026-06-30",
+    "source": "faqs_raw.csv",
+    "char_len": 174
+  },
+  {
+    "id": "FAQ-037",
+    "category": "subscription_pricing",
+    "category_label": "Subscription & Pricing",
+    "question": "Do you offer refunds on the annual plan?",
+    "answer": "Full refund if you cancel within 7 days of the charge and have not used any Plus benefit (free shipping, early access, extra reward points). After 7 days or after benefit use, the plan is non-refundable.",
+    "tags": [
+      "annual refund",
+      "plus refund"
+    ],
+    "last_updated": "2026-06-30",
+    "source": "faqs_raw.csv",
+    "char_len": 203
+  },
+  {
+    "id": "FAQ-038",
+    "category": "subscription_pricing",
+    "category_label": "Subscription & Pricing",
+    "question": "Can i share my Plus benefits with family?",
+    "answer": "The Annual Family plan covers up to 4 members at the same address. Each member gets their own login; shipping benefits apply to all, while early-access and reward points stay on the primary account.",
+    "tags": [
+      "family plan",
+      "share benefits"
+    ],
+    "last_updated": "2026-06-30",
+    "source": "faqs_raw.csv",
+    "char_len": 198
+  },
+  {
+    "id": "FAQ-039",
+    "category": "subscription_pricing",
+    "category_label": "Subscription & Pricing",
+    "question": "Is there a student or business plan?",
+    "answer": "Students get 40% off annual with.edu verification (re-verified yearly). ShopSphere Business offers GST invoicing, bulk pricing above 10 units and net-30 terms for approved accounts - apply at business.shopsphere.example.",
+    "tags": [
+      "business plan",
+      "gst",
+      "student discount"
+    ],
+    "last_updated": "2026-06-30",
+    "source": "faqs_raw.csv",
+    "char_len": 220
+  },
+  {
+    "id": "FAQ-040",
+    "category": "payments_billing",
+    "category_label": "Payments & Billing",
+    "question": "What payment methods do you accept?",
+    "answer": "UPI, credit and debit cards (Visa, Mastercard, RuPay, Amex), net-banking from 50+ banks, wallets, EMI above INR 3,000, Buy-Now-Pay-Later, gift cards, and cash on delivery on eligible pincodes.",
+    "tags": [
+      "how to pay",
+      "payment methods"
+    ],
+    "last_updated": "2026-03-05",
+    "source": "faqs_raw.csv",
+    "char_len": 192
+  },
+  {
+    "id": "FAQ-041",
+    "category": "payments_billing",
+    "category_label": "Payments & Billing",
+    "question": "Do you offer EMI?",
+    "answer": "No-cost EMI on 3, 6 and 9-month tenures for eligible cards on orders above INR 3,000. 12 and 24-month tenures carry bank interest. The EMI option and per-month amount appear at checkout once the card is entered.",
+    "tags": [
+      "emi",
+      "installments"
+    ],
+    "last_updated": "2026-03-05",
+    "source": "faqs_raw.csv",
+    "char_len": 211
+  },
+  {
+    "id": "FAQ-042",
+    "category": "payments_billing",
+    "category_label": "Payments & Billing",
+    "question": "Where do i get my invoice / GST bill?",
+    "answer": "My Orders → Download Invoice - available within 24 hours of delivery. To claim GST input credit, add your GSTIN to the order before placing it; GSTIN cannot be added to an invoice after it is generated.",
+    "tags": [
+      "gst bill",
+      "invoice",
+      "receipt"
+    ],
+    "last_updated": "2026-03-05",
+    "source": "faqs_raw.csv",
+    "char_len": 202
+  },
+  {
+    "id": "FAQ-043",
+    "category": "payments_billing",
+    "category_label": "Payments & Billing",
+    "question": "I was charged twice for one order?",
+    "answer": "Duplicate authorisations are released automatically in 5-7 business days. If two separate orders were created, cancel the duplicate from My Orders for an instant refund. Share both bank reference numbers if neither resolves.",
+    "tags": [
+      "charged twice",
+      "double charge"
+    ],
+    "last_updated": "2026-06-25",
+    "source": "faqs_raw.csv",
+    "char_len": 224
+  },
+  {
+    "id": "FAQ-044",
+    "category": "payments_billing",
+    "category_label": "Payments & Billing",
+    "question": "Can i change the payment method after placing the order?",
+    "answer": "Payment method cannot be changed after an order is placed. Cancel the order while it is in Processing and re-order with the preferred method. COD orders can be converted to prepaid from the tracking page before dispatch.",
+    "tags": [
+      "change payment",
+      "switch payment"
+    ],
+    "last_updated": "2026-03-05",
+    "source": "faqs_raw.csv",
+    "char_len": 220
+  },
+  {
+    "id": "FAQ-045",
+    "category": "account_security",
+    "category_label": "Account & Security",
+    "question": "How do i delete my account?",
+    "answer": "Account → Privacy → Delete Account. Deletion is irreversible, starts a 30-day grace period during which login cancels it, and requires all open orders and returns to be closed first. Invoices are retained for 8 years as required by tax law.",
+    "tags": [
+      "close account",
+      "delete account"
+    ],
+    "last_updated": "2026-06-14",
+    "source": "faqs_raw.csv",
+    "char_len": 240
+  },
+  {
+    "id": "FAQ-046",
+    "category": "account_security",
+    "category_label": "Account & Security",
+    "question": "How do i change my registered email or phone?",
+    "answer": "Account → Profile → Edit, then verify the new e-mail or phone with an OTP. For security, changing the registered phone locks COD and wallet payouts for 24 hours.",
+    "tags": [
+      "change email",
+      "change phone",
+      "update details"
+    ],
+    "last_updated": "2026-06-14",
+    "source": "faqs_raw.csv",
+    "char_len": 161
+  },
+  {
+    "id": "FAQ-047",
+    "category": "account_security",
+    "category_label": "Account & Security",
+    "question": "How is my personal data used?",
+    "answer": "We use your data only to fulfil orders, provide support, prevent fraud and - with consent - send offers. We never sell personal data. Card details are tokenised and never stored on our servers. Opt out of marketing in Account → Notifications.",
+    "tags": [
+      "data",
+      "personal information",
+      "privacy"
+    ],
+    "last_updated": "2026-06-14",
+    "source": "faqs_raw.csv",
+    "char_len": 242
+  },
+  {
+    "id": "FAQ-048",
+    "category": "account_security",
+    "category_label": "Account & Security",
+    "question": "I think my account was hacked - what do i do?",
+    "answer": "Immediately: change your password, sign out of all devices in Account → Security → Active Sessions, enable two-factor authentication, and check for unfamiliar orders. Then contact support so we can freeze wallet payouts and start a fraud review. Unauthorised transactions reported within 3 days are covered by our fraud protection.",
+    "tags": [
+      "compromised",
+      "fraud",
+      "hacked",
+      "unauthorised"
+    ],
+    "last_updated": "2026-06-14",
+    "source": "faqs_raw.csv",
+    "char_len": 331
+  }
+]

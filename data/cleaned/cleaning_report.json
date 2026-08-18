@@ -1,0 +1,25 @@
+{
+  "generated_at": "2026-08-18T07:17:28.977817+00:00",
+  "faq_count": 50,
+  "faq_rows_modified": 50,
+  "faq_duplicates_dropped": [],
+  "faq_empty_dropped": [],
+  "policy_count": 4,
+  "policy_sections": 36,
+  "policy_chars_removed": 1432,
+  "knowledge_base_chunks": 86,
+  "chunks_by_type": {
+    "faq": 50,
+    "policy": 36
+  },
+  "chunks_by_category": {
+    "account_security": 4,
+    "order_tracking": 9,
+    "payments_billing": 5,
+    "returns_refunds": 18,
+    "shipping": 15,
+    "subscription_pricing": 18,
+    "technical_support": 17
+  },
+  "avg_chunk_chars": 308.7
+}

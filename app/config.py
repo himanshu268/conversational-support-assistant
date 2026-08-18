@@ -1,0 +1,168 @@
+"""Central configuration.
+
+Everything provider-specific lives here so the rest of the codebase never asks
+"are we on OpenAI or DeepSeek?" - it just asks for a model.
+"""
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT = Path(__file__).resolve().parents[1]
+
+Provider = Literal["openai", "deepseek", "offline"]
+EmbeddingBackend = Literal["local", "openai"]
+
+# DeepSeek ships an OpenAI-compatible REST surface, so one client class covers both.
+PROVIDER_DEFAULTS: dict[str, dict[str, str]] = {
+    "openai": {
+        "base_url": "https://api.openai.com/v1",
+        "chat_model": "gpt-4o-mini",
+        "structured_output_method": "json_schema",
+    },
+    "deepseek": {
+        "base_url": "https://api.deepseek.com/v1",
+        "chat_model": "deepseek-chat",
+        # DeepSeek supports tool calling reliably; native json_schema is not guaranteed.
+        "structured_output_method": "function_calling",
+    },
+}
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=str(ROOT / ".env"), env_file_encoding="utf-8", extra="ignore"
+    )
+
+    # ---------------------------------------------------------------- app
+    app_name: str = "ShopSphere Support Assistant"
+    company_name: str = "ShopSphere"
+    environment: str = "development"
+    log_level: str = "INFO"
+    cors_origins: str = "*"
+
+    # ---------------------------------------------------------------- llm
+    # `offline` is a deterministic, retrieval-only fallback so the project still
+    # runs (and tests still pass) with no API key present.
+    llm_provider: Provider = "openai"
+    openai_api_key: str | None = None
+    deepseek_api_key: str | None = None
+    llm_model: str | None = None          # overrides the provider default
+    # Point at any OpenAI-compatible endpoint (self-hosted vLLM/Ollama, a gateway,
+    # a proxy, or a local mock) without touching code.
+    llm_base_url: str | None = None
+    llm_temperature: float = 0.0          # grounded, deterministic answers
+    llm_max_tokens: int = 700
+    llm_timeout: int = 45
+    llm_max_retries: int = 3
+
+    # ---------------------------------------------------------------- embeddings
+    # DeepSeek has no embeddings endpoint, so local sentence-transformers is the
+    # default and keeps the whole RAG path provider-independent.
+    embedding_backend: EmbeddingBackend = "local"
+    local_embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    openai_embedding_model: str = "text-embedding-3-small"
+
+    # ---------------------------------------------------------------- retrieval
+    retrieval_top_k: int = 4
+    retrieval_candidates: int = 12
+    # Hybrid score = dense * w + sparse * (1 - w)
+    hybrid_dense_weight: float = 0.6
+    # Below this fused score we treat the KB as silent and refuse / escalate.
+    relevance_threshold: float = 0.30
+    # Far below threshold means the question is not about us at all (measured:
+    # in-scope questions score >=0.40, out-of-scope ones <=0.22). Above this but
+    # below relevance_threshold means "ours, but the KB does not cover it" -> ticket.
+    out_of_scope_score_ceiling: float = 0.25
+    # Soft preference for the categories the predicted intent implies. Deliberately
+    # small: it should reorder near-ties, never override a clearly better chunk.
+    category_boost: float = 1.12
+
+    # ---------------------------------------------------------------- agent
+    max_history_messages: int = 20         # rolling window kept in the LLM prompt
+    summarize_after_messages: int = 12     # older turns get compressed into a summary
+    frustration_escalation_threshold: int = 3
+    repeat_question_threshold: int = 3
+
+    # ---------------------------------------------------------------- auth
+    jwt_secret: str = "change-me-in-production-please-32chars-min"
+    jwt_algorithm: str = "HS256"
+    jwt_expire_minutes: int = 60 * 12
+    allow_anonymous_chat: bool = True      # demo/eval friendliness
+
+    # ---------------------------------------------------------------- paths
+    data_dir: Path = ROOT / "data"
+    index_dir: Path = ROOT / "storage" / "index"
+    db_path: Path = ROOT / "storage" / "shopsphere.db"
+    checkpoint_db_path: Path = ROOT / "storage" / "checkpoints.db"
+
+    tracing_enabled: bool = Field(default=False, description="LangSmith tracing")
+
+    # ---------------------------------------------------------------- derived
+    @model_validator(mode="after")
+    def _resolve_provider(self) -> "Settings":
+        if self.llm_provider != "offline" and not self.api_key:
+            # No key for the requested provider: fall back instead of crashing.
+            object.__setattr__(self, "llm_provider", "offline")
+        for p in (self.index_dir, self.db_path.parent, self.checkpoint_db_path.parent):
+            Path(p).mkdir(parents=True, exist_ok=True)
+        return self
+
+    @property
+    def api_key(self) -> str | None:
+        return {"openai": self.openai_api_key, "deepseek": self.deepseek_api_key}.get(
+            self.llm_provider
+        )
+
+    @property
+    def provider_defaults(self) -> dict[str, str]:
+        return PROVIDER_DEFAULTS.get(self.llm_provider, PROVIDER_DEFAULTS["openai"])
+
+    @property
+    def chat_model(self) -> str:
+        return self.llm_model or self.provider_defaults["chat_model"]
+
+    @property
+    def base_url(self) -> str:
+        return self.llm_base_url or self.provider_defaults["base_url"]
+
+    @property
+    def structured_output_method(self) -> str:
+        return self.provider_defaults["structured_output_method"]
+
+    @property
+    def llm_available(self) -> bool:
+        return self.llm_provider != "offline"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    def describe(self) -> dict[str, object]:
+        return {
+            "provider": self.llm_provider,
+            "chat_model": self.chat_model if self.llm_available else None,
+            "base_url": self.base_url if self.llm_available else None,
+            "embedding_backend": self.embedding_backend,
+            "embedding_model": (
+                self.local_embedding_model
+                if self.embedding_backend == "local"
+                else self.openai_embedding_model
+            ),
+            "temperature": self.llm_temperature,
+            "llm_available": self.llm_available,
+            "retrieval_top_k": self.retrieval_top_k,
+            "relevance_threshold": self.relevance_threshold,
+        }
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

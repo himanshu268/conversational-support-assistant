@@ -1,0 +1,246 @@
+"""API request/response models."""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Literal, Optional
+
+from pydantic import BaseModel, EmailStr, Field
+
+
+# ------------------------------------------------------------------ auth
+
+class RegisterRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=64)
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    full_name: Optional[str] = Field(default=None, max_length=120)
+    # Links the login to a mock CRM profile for personalised answers.
+    customer_id: Optional[str] = Field(default=None, examples=["CUST-10001"])
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(description="username or email")
+    password: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    user: "UserOut"
+
+
+class UserOut(BaseModel):
+    id: str
+    username: str
+    email: str
+    full_name: Optional[str] = None
+    customer_id: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}
+
+
+# ------------------------------------------------------------------ chat
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    session_id: Optional[str] = Field(
+        default=None, description="omit to start a new session"
+    )
+    channel: str = Field(default="web")
+    # Anonymous callers may name a CRM profile to demo personalisation.
+    customer_id: Optional[str] = Field(default=None, examples=["CUST-10001"])
+
+
+class SourceOut(BaseModel):
+    chunk_id: str
+    title: str
+    citation: str
+    doc_type: str
+    category: str
+    score: float
+    dense_score: float
+    sparse_score: float
+    last_updated: str = ""
+
+
+class SentimentOut(BaseModel):
+    label: str
+    score: float
+    frustration_level: int
+    wants_human: bool
+    is_urgent: bool
+    signals: list[str] = Field(default_factory=list)
+
+
+class EscalationOut(BaseModel):
+    ticket_id: str
+    reason: str
+    reason_explanation: str
+    priority: str
+    ack_target: str
+    queue_position: int
+    created_at: str
+    channels: list[str] = Field(default_factory=list)
+    transcript_turns: int = 0
+
+
+class ChatResponse(BaseModel):
+    session_id: str
+    message_id: str = Field(description="use this id to submit feedback")
+    answer: str
+    answer_type: str
+    intent: str
+    intent_confidence: float
+    grounded: bool
+    top_score: float
+    sources: list[SourceOut] = Field(default_factory=list)
+    sentiment: Optional[SentimentOut] = None
+    escalated: bool = False
+    awaiting_human: bool = False
+    escalation: Optional[EscalationOut] = None
+    tools_used: list[str] = Field(default_factory=list)
+    turn_count: int = 0
+    path: list[str] = Field(default_factory=list, description="graph nodes traversed")
+    latency_ms: int = 0
+    provider: str = ""
+    model: str = ""
+    token_usage: Optional[dict[str, Any]] = None
+    created_at: datetime
+
+
+class AgentReplyRequest(BaseModel):
+    """A human agent taking over a suspended session."""
+
+    message: str = Field(min_length=1, max_length=4000)
+    agent_name: str = Field(default="Support agent", max_length=80)
+
+
+# ------------------------------------------------------------------ sessions
+
+class MessageOut(BaseModel):
+    id: str
+    role: str
+    content: str
+    turn_index: int
+    intent: Optional[str] = None
+    sentiment: Optional[str] = None
+    sentiment_score: Optional[float] = None
+    answer_type: Optional[str] = None
+    grounded: Optional[bool] = None
+    top_score: Optional[float] = None
+    sources: Optional[list[Any]] = None
+    tools_used: Optional[list[Any]] = None
+    latency_ms: Optional[int] = None
+    provider: Optional[str] = None
+    model: Optional[str] = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class SessionOut(BaseModel):
+    id: str
+    user_id: Optional[str] = None
+    customer_id: Optional[str] = None
+    channel: str
+    status: str
+    title: Optional[str] = None
+    turn_count: int
+    escalated: bool
+    frustration_events: int
+    created_at: datetime
+    last_active_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class SessionDetail(SessionOut):
+    messages: list[MessageOut] = Field(default_factory=list)
+    summary: Optional[str] = None
+    awaiting_human: bool = False
+
+
+# ------------------------------------------------------------------ feedback
+
+class FeedbackRequest(BaseModel):
+    message_id: str
+    rating: Literal["up", "down"]
+    comment: Optional[str] = Field(default=None, max_length=2000)
+    reason: Optional[str] = Field(
+        default=None,
+        description="wrong|incomplete|not_grounded|too_long|off_topic|rude|other",
+        max_length=48,
+    )
+
+
+class FeedbackOut(BaseModel):
+    id: str
+    message_id: str
+    session_id: str
+    rating: str
+    comment: Optional[str] = None
+    reason: Optional[str] = None
+    review_status: str
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class ReviewQueueItem(BaseModel):
+    """A disliked answer, with everything needed to fix the prompt or the KB."""
+
+    feedback_id: str
+    created_at: datetime
+    rating: str
+    reason: Optional[str] = None
+    comment: Optional[str] = None
+    review_status: str
+    session_id: str
+    question: Optional[str] = None
+    answer: str
+    intent: Optional[str] = None
+    answer_type: Optional[str] = None
+    grounded: Optional[bool] = None
+    top_score: Optional[float] = None
+    retrieved_sources: list[Any] = Field(default_factory=list)
+    suggested_action: str
+
+
+class ReviewUpdateRequest(BaseModel):
+    review_status: Literal["pending", "in_review", "actioned", "dismissed"]
+    reviewer_note: Optional[str] = Field(default=None, max_length=2000)
+
+
+# ------------------------------------------------------------------ admin
+
+class HealthResponse(BaseModel):
+    status: str
+    version: str
+    provider: dict[str, Any]
+    index: dict[str, Any]
+    counts: dict[str, int]
+
+
+class AnalyticsResponse(BaseModel):
+    sessions: int
+    messages: int
+    user_messages: int
+    assistant_messages: int
+    escalations: int
+    escalation_rate: float
+    grounded_rate: float
+    feedback_total: int
+    thumbs_up: int
+    thumbs_down: int
+    satisfaction_rate: float
+    avg_latency_ms: float
+    intents: dict[str, int]
+    answer_types: dict[str, int]
+    sentiments: dict[str, int]
+    top_sources: dict[str, int]
+    knowledge_gaps: list[dict[str, Any]]
+
+
+TokenResponse.model_rebuild()

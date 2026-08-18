@@ -1,0 +1,104 @@
+"""Provider-agnostic LLM factory: OpenAI, DeepSeek, or offline.
+
+`init_chat_model(..., model_provider="openai", base_url=...)` is the LangChain 1.x
+way to talk to any OpenAI-compatible endpoint, which is exactly what DeepSeek is.
+Swapping providers is therefore a single env var, not a code change.
+"""
+from __future__ import annotations
+
+import logging
+from functools import lru_cache
+from typing import Any, TypeVar
+
+from pydantic import BaseModel
+
+from app.config import Settings, get_settings
+
+logger = logging.getLogger(__name__)
+T = TypeVar("T", bound=BaseModel)
+
+
+class LLMUnavailableError(RuntimeError):
+    """Raised when generation is attempted with no configured provider."""
+
+
+@lru_cache(maxsize=4)
+def get_chat_model(temperature: float | None = None, max_tokens: int | None = None):
+    """Return a configured chat model, cached per (temperature, max_tokens)."""
+    s: Settings = get_settings()
+    if not s.llm_available:
+        raise LLMUnavailableError(
+            "No LLM provider configured. Set OPENAI_API_KEY or DEEPSEEK_API_KEY "
+            "(and LLM_PROVIDER) in .env, or use the offline retrieval-only mode."
+        )
+
+    from langchain.chat_models import init_chat_model
+
+    model = init_chat_model(
+        model=s.chat_model,
+        # DeepSeek is wire-compatible with OpenAI, so it rides the same client.
+        model_provider="openai",
+        base_url=s.base_url,
+        api_key=s.api_key,
+        temperature=s.llm_temperature if temperature is None else temperature,
+        max_tokens=max_tokens or s.llm_max_tokens,
+        timeout=s.llm_timeout,
+        max_retries=s.llm_max_retries,
+    )
+    logger.info("chat model ready provider=%s model=%s", s.llm_provider, s.chat_model)
+    return model
+
+
+def get_structured_model(schema: type[T], *, temperature: float = 0.0):
+    """Chat model that returns a validated Pydantic object.
+
+    The extraction method differs by provider (OpenAI does native json_schema,
+    DeepSeek is safest on function calling), so it comes from settings.
+    """
+    s = get_settings()
+    model = get_chat_model(temperature=temperature)
+    try:
+        return model.with_structured_output(schema, method=s.structured_output_method)
+    except (TypeError, NotImplementedError, ValueError):
+        # Older/exotic endpoints may not accept an explicit method.
+        return model.with_structured_output(schema)
+
+
+@lru_cache(maxsize=1)
+def get_embeddings():
+    """Embeddings for the RAG index.
+
+    Local sentence-transformers by default: it costs nothing, is deterministic,
+    and works even when the chat provider (DeepSeek) has no embeddings endpoint.
+    """
+    s = get_settings()
+    if s.embedding_backend == "openai":
+        if not s.openai_api_key:
+            raise LLMUnavailableError(
+                "EMBEDDING_BACKEND=openai needs OPENAI_API_KEY; use 'local' instead."
+            )
+        from langchain_openai import OpenAIEmbeddings
+
+        return OpenAIEmbeddings(model=s.openai_embedding_model, api_key=s.openai_api_key)
+
+    from langchain_huggingface import HuggingFaceEmbeddings
+
+    return HuggingFaceEmbeddings(
+        model_name=s.local_embedding_model,
+        encode_kwargs={"normalize_embeddings": True},   # cosine == dot product
+    )
+
+
+def provider_health() -> dict[str, Any]:
+    s = get_settings()
+    info: dict[str, Any] = {"configured": s.describe(), "reachable": None, "error": None}
+    if not s.llm_available:
+        info["error"] = "no api key configured (offline mode)"
+        return info
+    try:
+        get_chat_model().invoke("ping")
+        info["reachable"] = True
+    except Exception as exc:                                  # pragma: no cover
+        info["reachable"] = False
+        info["error"] = f"{type(exc).__name__}: {exc}"[:300]
+    return info

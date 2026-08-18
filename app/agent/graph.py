@@ -1,0 +1,236 @@
+"""The conversation graph.
+
+    START
+      |
+    analyze ------------------------------------------------+
+      |  greeting/thanks/bye        out-of-scope             | handoff / frustration
+      v                                  v           v       v
+    greet                             refuse      clarify  escalate
+      |                                  |           |       |
+      |                                  |           |       v
+      |                                  |           |  await_human --(interrupt)--> human
+      |                                  |           |       |
+      |            needs order data      |           |       |
+      +--> lookup --> retrieve --> [grounded?] --> generate  |
+      |                  ^                |                  |
+      +------------------+                +--> refuse/escalate
+      |                                                      |
+      +------------------> remember --> END <----------------+
+
+Why a graph rather than one big prompt:
+- Routing is explicit and inspectable; every turn records the path it took.
+- Refusal happens *before* generation when evidence is weak, so the model is never
+  in a position to hallucinate.
+- Escalation is a real suspend/resume point (LangGraph `interrupt`), so a human
+  takes over mid-thread with the whole conversation intact.
+- Checkpointing to SQLite gives per-session memory for free, across processes.
+"""
+from __future__ import annotations
+
+import logging
+import sqlite3
+import threading
+from functools import lru_cache
+from typing import Any, Literal, Optional
+
+from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.graph import END, START, StateGraph
+
+from app.agent import nodes
+from app.agent.prompts import SMALL_TALK_INTENTS
+from app.agent.state import AgentState, ChatContext
+from app.config import get_settings
+
+logger = logging.getLogger(__name__)
+settings = get_settings()
+
+_lock = threading.Lock()
+
+
+# ------------------------------------------------------------------ routing
+
+def route_after_analyze(
+    state: AgentState,
+) -> Literal["greet", "refuse", "clarify", "escalate", "lookup", "retrieve"]:
+    """Decide the cheapest safe path for this turn."""
+    intent = state.get("intent", "")
+    sentiment = state.get("sentiment") or {}
+
+    # An explicit ask for a person always wins - it is the one thing we must never
+    # talk a customer out of.
+    if intent == "HUMAN_HANDOFF" or sentiment.get("wants_human"):
+        return "escalate"
+
+    # Frustration: either it has built up over the session, or this single message
+    # is already at the ceiling (shouting + a repeat complaint, say). Both mean a
+    # person should take over rather than the bot trying another answer.
+    frustration_now = int((sentiment.get("frustration_level") or 0))
+    if (int(state.get("frustration_events") or 0) >= settings.frustration_escalation_threshold
+            or frustration_now >= 3):
+        return "escalate"
+
+    if intent in SMALL_TALK_INTENTS:
+        return "greet"
+    if state.get("out_of_scope") or intent == "OUT_OF_SCOPE":
+        return "refuse"
+    if state.get("needs_order_lookup"):
+        return "lookup"
+    # NB: UNCLEAR still goes to retrieval. The retrieval score is a far better
+    # scope detector than a keyword list (measured: in-scope >=0.40 vs
+    # out-of-scope <=0.22), so we let the evidence decide whether to answer,
+    # ask a clarifying question, refuse, or escalate.
+    return "retrieve"
+
+
+def route_after_retrieve(
+    state: AgentState,
+) -> Literal["generate", "refuse", "clarify", "escalate"]:
+    """Answer only with evidence; otherwise clarify, refuse, or escalate."""
+    # A suspected account compromise goes to a specialist even when the knowledge
+    # base could answer it (escalation policy 3f). Retrieval already ran, so the
+    # handoff can still lead with the immediate protective steps.
+    if state.get("security_incident"):
+        return "escalate"
+    if state.get("grounded"):
+        return "generate"
+
+    # Nothing even close: not our topic. Redirect rather than raise a ticket for a
+    # question that was never about us.
+    if float(state.get("top_score") or 0.0) < settings.out_of_scope_score_ceiling:
+        return "refuse"
+    # Ours, but the message was too vague to match anything: ask before escalating.
+    if state.get("intent") == "UNCLEAR":
+        return "clarify"
+    return "escalate"
+
+
+# ------------------------------------------------------------------ build
+
+def build_graph() -> StateGraph:
+    builder = StateGraph(AgentState, context_schema=ChatContext)
+
+    builder.add_node("analyze", nodes.analyze)
+    builder.add_node("greet", nodes.greet)
+    builder.add_node("lookup", nodes.lookup)
+    builder.add_node("retrieve", nodes.retrieve)
+    builder.add_node("generate", nodes.generate)
+    builder.add_node("clarify", nodes.clarify)
+    builder.add_node("refuse", nodes.refuse)
+    builder.add_node("escalate", nodes.escalate)
+    builder.add_node("await_human", nodes.await_human)
+    builder.add_node("remember", nodes.remember)
+
+    builder.add_edge(START, "analyze")
+    builder.add_conditional_edges(
+        "analyze",
+        route_after_analyze,
+        {
+            "greet": "greet", "refuse": "refuse", "clarify": "clarify",
+            "escalate": "escalate", "lookup": "lookup", "retrieve": "retrieve",
+        },
+    )
+    builder.add_edge("lookup", "retrieve")
+    builder.add_conditional_edges(
+        "retrieve",
+        route_after_retrieve,
+        {"generate": "generate", "refuse": "refuse", "clarify": "clarify",
+         "escalate": "escalate"},
+    )
+
+    # Ticket first, then suspend: keeps the side effect out of the interrupting node.
+    builder.add_edge("escalate", "await_human")
+
+    # Every terminal answer passes through memory compression.
+    for node in ("greet", "generate", "clarify", "refuse", "await_human"):
+        builder.add_edge(node, "remember")
+    builder.add_edge("remember", END)
+    return builder
+
+
+@lru_cache(maxsize=1)
+def _checkpointer() -> SqliteSaver:
+    """SQLite checkpointer: session memory that survives a process restart."""
+    conn = sqlite3.connect(str(settings.checkpoint_db_path), check_same_thread=False)
+    conn.execute("PRAGMA journal_mode=WAL")
+    saver = SqliteSaver(conn)
+    saver.setup()
+    logger.info("checkpointer ready at %s", settings.checkpoint_db_path)
+    return saver
+
+
+@lru_cache(maxsize=1)
+def get_app():
+    """Compiled graph, memoised per process."""
+    app = build_graph().compile(checkpointer=_checkpointer(), name="shopsphere-support")
+    logger.info("graph compiled with nodes: %s", list(app.get_graph().nodes))
+    return app
+
+
+# ------------------------------------------------------------------ invocation
+
+def thread_config(session_id: str, **extra: Any) -> dict[str, Any]:
+    return {"configurable": {"thread_id": session_id, **extra}}
+
+
+def run_turn(
+    *,
+    message: str,
+    context: ChatContext,
+) -> dict[str, Any]:
+    """Run one customer turn. Returns the final state (plus any interrupt)."""
+    from langchain.messages import HumanMessage
+
+    app = get_app()
+    config = thread_config(context.session_id)
+    # SQLite writes are serialised; one lock keeps concurrent sessions safe.
+    with _lock:
+        return app.invoke(
+            {"messages": [HumanMessage(message)]},
+            config=config,
+            context=context,
+        )
+
+
+def resume_with_human_reply(
+    *,
+    session_id: str,
+    agent_message: str,
+    agent_name: str = "Support agent",
+    context: Optional[ChatContext] = None,
+) -> dict[str, Any]:
+    """Deliver a human agent's reply into a suspended thread."""
+    from langgraph.types import Command
+
+    app = get_app()
+    ctx = context or ChatContext(session_id=session_id)
+    with _lock:
+        return app.invoke(
+            Command(resume={"message": agent_message, "agent_name": agent_name}),
+            config=thread_config(session_id),
+            context=ctx,
+        )
+
+
+def get_thread_state(session_id: str) -> dict[str, Any]:
+    """Inspect a thread: values, pending interrupts, next node."""
+    snapshot = get_app().get_state(thread_config(session_id))
+    return {
+        "values": snapshot.values,
+        "next": list(snapshot.next),
+        "interrupts": [i.value for i in (snapshot.interrupts or ())],
+        "created_at": snapshot.created_at,
+    }
+
+
+def is_awaiting_human(session_id: str) -> bool:
+    """True when the thread is suspended inside the escalation node."""
+    try:
+        snapshot = get_app().get_state(thread_config(session_id))
+    except Exception:                                         # pragma: no cover
+        return False
+    return bool(snapshot.interrupts) or "await_human" in tuple(snapshot.next or ())
+
+
+def mermaid() -> str:
+    """Graph diagram, used in the README and the /admin/graph endpoint."""
+    return get_app().get_graph().draw_mermaid()

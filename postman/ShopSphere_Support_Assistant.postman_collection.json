@@ -1,0 +1,491 @@
+{
+  "info": {
+    "name": "ShopSphere Support Assistant",
+    "description": "Multi-turn conversational AI assistant for e-commerce customer service.\n\nRun the folders top to bottom: variables (session_id, token, message_id, ticket_id) are captured automatically by the test scripts, so a full run exercises onboarding, a multi-turn grounded conversation, out-of-scope refusal, frustration detection, escalation to a human agent, the agent takeover, feedback and the review queue.\n\nStart the API first:  uvicorn app.main:app --reload",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {"key": "base_url", "value": "http://127.0.0.1:8000"},
+    {"key": "api", "value": "{{base_url}}/api/v1"},
+    {"key": "customer_id", "value": "CUST-10001"},
+    {"key": "username", "value": "postman_user"},
+    {"key": "password", "value": "Sup3rSecret!"},
+    {"key": "token", "value": ""},
+    {"key": "session_id", "value": ""},
+    {"key": "message_id", "value": ""},
+    {"key": "feedback_id", "value": ""},
+    {"key": "ticket_id", "value": ""},
+    {"key": "escalated_session_id", "value": ""}
+  ],
+  "item": [
+    {
+      "name": "0 - Health & knowledge base",
+      "item": [
+        {
+          "name": "Health",
+          "request": {"method": "GET", "url": {"raw": "{{api}}/health", "host": ["{{api}}"], "path": ["health"]}},
+          "event": [{"listen": "test", "script": {"exec": [
+            "pm.test('200', () => pm.response.to.have.status(200));",
+            "const b = pm.response.json();",
+            "pm.test('status ok', () => pm.expect(b.status).to.eql('ok'));",
+            "pm.test('index is built', () => pm.expect(b.index.chunks).to.be.above(50));",
+            "console.log('provider:', JSON.stringify(b.provider.configured));"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "Provider reachability (makes one LLM call)",
+          "request": {"method": "GET", "url": {"raw": "{{api}}/health/provider", "host": ["{{api}}"], "path": ["health", "provider"]}}
+        },
+        {
+          "name": "Knowledge base stats",
+          "request": {"method": "GET", "url": {"raw": "{{api}}/kb/stats", "host": ["{{api}}"], "path": ["kb", "stats"]}}
+        },
+        {
+          "name": "Knowledge base search (in scope)",
+          "request": {"method": "GET", "url": {"raw": "{{api}}/kb/search?q=restocking fee on a fridge&top_k=4",
+            "host": ["{{api}}"], "path": ["kb", "search"],
+            "query": [{"key": "q", "value": "restocking fee on a fridge"}, {"key": "top_k", "value": "4"}]}},
+          "event": [{"listen": "test", "script": {"exec": [
+            "const b = pm.response.json();",
+            "pm.test('grounded', () => pm.expect(b.grounded).to.be.true);",
+            "pm.test('dense and sparse scores exposed', () => {",
+            "  pm.expect(b.results[0]).to.have.property('dense_score');",
+            "  pm.expect(b.results[0]).to.have.property('sparse_score');",
+            "});"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "Knowledge base search (out of scope)",
+          "request": {"method": "GET", "url": {"raw": "{{api}}/kb/search?q=who won the world cup in 2018",
+            "host": ["{{api}}"], "path": ["kb", "search"],
+            "query": [{"key": "q", "value": "who won the world cup in 2018"}]}},
+          "event": [{"listen": "test", "script": {"exec": [
+            "const b = pm.response.json();",
+            "pm.test('not grounded', () => pm.expect(b.grounded).to.be.false);",
+            "pm.test('score far below threshold', () => pm.expect(b.top_score).to.be.below(b.relevance_threshold));"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "Conversation graph (Mermaid)",
+          "request": {"method": "GET", "url": {"raw": "{{api}}/graph", "host": ["{{api}}"], "path": ["graph"]}}
+        }
+      ]
+    },
+    {
+      "name": "1 - Customer profile API (mock CRM)",
+      "item": [
+        {
+          "name": "List customers",
+          "request": {"method": "GET", "url": {"raw": "{{api}}/crm/customers", "host": ["{{api}}"], "path": ["crm", "customers"]}},
+          "event": [{"listen": "test", "script": {"exec": [
+            "pm.test('200', () => pm.response.to.have.status(200));",
+            "pm.test('demo customers present', () => pm.expect(pm.response.json().length).to.be.at.least(4));"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "Customer profile (what the assistant may use)",
+          "request": {"method": "GET", "url": {"raw": "{{api}}/crm/customers/{{customer_id}}/profile",
+            "host": ["{{api}}"], "path": ["crm", "customers", "{{customer_id}}", "profile"]}}
+        },
+        {
+          "name": "Customer orders",
+          "request": {"method": "GET", "url": {"raw": "{{api}}/crm/customers/{{customer_id}}/orders",
+            "host": ["{{api}}"], "path": ["crm", "customers", "{{customer_id}}", "orders"]}}
+        },
+        {
+          "name": "Customer returns",
+          "request": {"method": "GET", "url": {"raw": "{{api}}/crm/customers/{{customer_id}}/returns",
+            "host": ["{{api}}"], "path": ["crm", "customers", "{{customer_id}}", "returns"]}}
+        },
+        {
+          "name": "Order lookup scoped to the wrong customer -> 404",
+          "request": {"method": "GET", "url": {"raw": "{{api}}/crm/orders/SS-2026-48990?customer_id=CUST-10001",
+            "host": ["{{api}}"], "path": ["crm", "orders", "SS-2026-48990"],
+            "query": [{"key": "customer_id", "value": "CUST-10001"}]}},
+          "event": [{"listen": "test", "script": {"exec": [
+            "pm.test('one customer cannot read another order', () => pm.response.to.have.status(404));"
+          ], "type": "text/javascript"}}]
+        }
+      ]
+    },
+    {
+      "name": "2 - Auth & multi-user sessions",
+      "item": [
+        {
+          "name": "Register",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "url": {"raw": "{{api}}/auth/register", "host": ["{{api}}"], "path": ["auth", "register"]},
+            "body": {"mode": "raw", "raw": "{\n  \"username\": \"{{username}}\",\n  \"email\": \"{{username}}@example.com\",\n  \"password\": \"{{password}}\",\n  \"full_name\": \"Postman Tester\",\n  \"customer_id\": \"{{customer_id}}\"\n}"}
+          },
+          "event": [{"listen": "test", "script": {"exec": [
+            "if (pm.response.code === 201) {",
+            "  pm.collectionVariables.set('token', pm.response.json().access_token);",
+            "  pm.test('registered', () => pm.expect(true).to.be.true);",
+            "} else {",
+            "  pm.test('already registered (409) - run Login next', () => pm.expect(pm.response.code).to.eql(409));",
+            "}"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "url": {"raw": "{{api}}/auth/login", "host": ["{{api}}"], "path": ["auth", "login"]},
+            "body": {"mode": "raw", "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}"}
+          },
+          "event": [{"listen": "test", "script": {"exec": [
+            "pm.test('200', () => pm.response.to.have.status(200));",
+            "pm.collectionVariables.set('token', pm.response.json().access_token);"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "Me",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{token}}"}],
+            "url": {"raw": "{{api}}/auth/me", "host": ["{{api}}"], "path": ["auth", "me"]}
+          }
+        },
+        {
+          "name": "Me without a token -> 401",
+          "request": {"method": "GET", "url": {"raw": "{{api}}/auth/me", "host": ["{{api}}"], "path": ["auth", "me"]}},
+          "event": [{"listen": "test", "script": {"exec": [
+            "pm.test('401', () => pm.response.to.have.status(401));"
+          ], "type": "text/javascript"}}]
+        }
+      ]
+    },
+    {
+      "name": "3 - Multi-turn conversation",
+      "item": [
+        {
+          "name": "Turn 1 - greeting & onboarding",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"},
+                       {"key": "Authorization", "value": "Bearer {{token}}"}],
+            "url": {"raw": "{{api}}/chat", "host": ["{{api}}"], "path": ["chat"]},
+            "body": {"mode": "raw", "raw": "{\n  \"message\": \"hi\"\n}"}
+          },
+          "event": [{"listen": "test", "script": {"exec": [
+            "pm.test('200', () => pm.response.to.have.status(200));",
+            "const b = pm.response.json();",
+            "pm.collectionVariables.set('session_id', b.session_id);",
+            "pm.collectionVariables.set('message_id', b.message_id);",
+            "pm.test('greeting', () => pm.expect(b.answer_type).to.eql('greeting'));",
+            "pm.test('session created', () => pm.expect(b.session_id).to.include('ses_'));"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "Turn 2 - order tracking (uses live order data)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"},
+                       {"key": "Authorization", "value": "Bearer {{token}}"}],
+            "url": {"raw": "{{api}}/chat", "host": ["{{api}}"], "path": ["chat"]},
+            "body": {"mode": "raw", "raw": "{\n  \"message\": \"where is my order?\",\n  \"session_id\": \"{{session_id}}\"\n}"}
+          },
+          "event": [{"listen": "test", "script": {"exec": [
+            "const b = pm.response.json();",
+            "pm.collectionVariables.set('message_id', b.message_id);",
+            "pm.test('intent', () => pm.expect(b.intent).to.eql('ORDER_TRACKING'));",
+            "pm.test('grounded with sources', () => {",
+            "  pm.expect(b.grounded).to.be.true;",
+            "  pm.expect(b.sources.length).to.be.above(0);",
+            "});",
+            "pm.test('CRM tool was called', () => pm.expect(b.tools_used).to.not.be.empty);",
+            "pm.test('quotes the real order', () => pm.expect(b.answer).to.include('SS-2026-48211'));",
+            "console.log('graph path:', b.path.join(' -> '));"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "Turn 3 - follow-up using 'it' (context retention)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"},
+                       {"key": "Authorization", "value": "Bearer {{token}}"}],
+            "url": {"raw": "{{api}}/chat", "host": ["{{api}}"], "path": ["chat"]},
+            "body": {"mode": "raw", "raw": "{\n  \"message\": \"and how long do I have to return it?\",\n  \"session_id\": \"{{session_id}}\"\n}"}
+          },
+          "event": [{"listen": "test", "script": {"exec": [
+            "const b = pm.response.json();",
+            "pm.collectionVariables.set('message_id', b.message_id);",
+            "pm.test('pronoun resolved to a returns question', () => pm.expect(b.intent).to.eql('RETURN_REFUND'));",
+            "pm.test('turn counter advanced', () => pm.expect(b.turn_count).to.eql(3));"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "Turn 4 - pricing question",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"},
+                       {"key": "Authorization", "value": "Bearer {{token}}"}],
+            "url": {"raw": "{{api}}/chat", "host": ["{{api}}"], "path": ["chat"]},
+            "body": {"mode": "raw", "raw": "{\n  \"message\": \"how much is Plus per year?\",\n  \"session_id\": \"{{session_id}}\"\n}"}
+          },
+          "event": [{"listen": "test", "script": {"exec": [
+            "const b = pm.response.json();",
+            "pm.collectionVariables.set('message_id', b.message_id);",
+            "pm.test('grounded', () => pm.expect(b.answer_type).to.eql('grounded'));",
+            "pm.test('states the price from the knowledge base', () => pm.expect(b.answer).to.match(/1,?499/));"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "Turn 5 - out of scope -> refusal, no guessing",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"},
+                       {"key": "Authorization", "value": "Bearer {{token}}"}],
+            "url": {"raw": "{{api}}/chat", "host": ["{{api}}"], "path": ["chat"]},
+            "body": {"mode": "raw", "raw": "{\n  \"message\": \"who won the world cup in 2018?\",\n  \"session_id\": \"{{session_id}}\"\n}"}
+          },
+          "event": [{"listen": "test", "script": {"exec": [
+            "const b = pm.response.json();",
+            "pm.test('refused', () => pm.expect(b.answer_type).to.eql('refusal'));",
+            "pm.test('no sources cited', () => pm.expect(b.sources).to.be.empty);",
+            "pm.test('did not answer it anyway', () => pm.expect(b.answer.toLowerCase()).to.not.include('france'));"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "Session transcript with per-turn metadata",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{token}}"}],
+            "url": {"raw": "{{api}}/sessions/{{session_id}}", "host": ["{{api}}"], "path": ["sessions", "{{session_id}}"]}
+          },
+          "event": [{"listen": "test", "script": {"exec": [
+            "const b = pm.response.json();",
+            "pm.test('full transcript logged', () => pm.expect(b.messages.length).to.be.at.least(10));",
+            "pm.test('turns are timestamped', () => pm.expect(b.messages[0].created_at).to.be.a('string'));",
+            "pm.test('analysis stored per turn', () => {",
+            "  const bot = b.messages.find(m => m.role === 'assistant');",
+            "  pm.expect(bot.intent).to.be.a('string');",
+            "  pm.expect(bot.answer_type).to.be.a('string');",
+            "});"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "Anonymous caller on a logged-in session -> 403",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "url": {"raw": "{{api}}/chat", "host": ["{{api}}"], "path": ["chat"]},
+            "body": {"mode": "raw", "raw": "{\n  \"message\": \"hello\",\n  \"session_id\": \"{{session_id}}\"\n}"}
+          },
+          "event": [{"listen": "test", "script": {"exec": [
+            "pm.test('403', () => pm.response.to.have.status(403));"
+          ], "type": "text/javascript"}}]
+        }
+      ]
+    },
+    {
+      "name": "4 - Sentiment, frustration & escalation",
+      "item": [
+        {
+          "name": "Frustrated message (sentiment surfaced)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "url": {"raw": "{{api}}/chat", "host": ["{{api}}"], "path": ["chat"]},
+            "body": {"mode": "raw", "raw": "{\n  \"message\": \"my parcel is late and this is really annoying\",\n  \"customer_id\": \"CUST-10002\"\n}"}
+          },
+          "event": [{"listen": "test", "script": {"exec": [
+            "const b = pm.response.json();",
+            "pm.collectionVariables.set('escalated_session_id', b.session_id);",
+            "pm.test('negative sentiment detected', () => pm.expect(b.sentiment.label).to.be.oneOf(['negative','very_negative']));",
+            "pm.test('frustration scored', () => pm.expect(b.sentiment.frustration_level).to.be.at.least(1));"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "Explicit handoff request -> ticket + suspend",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "url": {"raw": "{{api}}/chat", "host": ["{{api}}"], "path": ["chat"]},
+            "body": {"mode": "raw", "raw": "{\n  \"message\": \"this is useless, get me a human agent now\",\n  \"session_id\": \"{{escalated_session_id}}\"\n}"}
+          },
+          "event": [{"listen": "test", "script": {"exec": [
+            "const b = pm.response.json();",
+            "pm.collectionVariables.set('ticket_id', b.escalation.ticket_id);",
+            "pm.test('escalated', () => pm.expect(b.escalated).to.be.true);",
+            "pm.test('session suspended for a human', () => pm.expect(b.awaiting_human).to.be.true);",
+            "pm.test('ticket issued', () => pm.expect(b.escalation.ticket_id).to.include('SS-'));",
+            "pm.test('transcript attached for the agent', () => pm.expect(b.escalation.transcript_turns).to.be.above(0));"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "Message while waiting -> queued, not answered",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "url": {"raw": "{{api}}/chat", "host": ["{{api}}"], "path": ["chat"]},
+            "body": {"mode": "raw", "raw": "{\n  \"message\": \"is anyone there?\",\n  \"session_id\": \"{{escalated_session_id}}\"\n}"}
+          },
+          "event": [{"listen": "test", "script": {"exec": [
+            "const b = pm.response.json();",
+            "pm.test('still waiting for the human', () => pm.expect(b.awaiting_human).to.be.true);",
+            "pm.test('added to the ticket', () => pm.expect(b.answer).to.include('added to ticket'));"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "Human queue",
+          "request": {"method": "GET", "url": {"raw": "{{api}}/escalations?status=open",
+            "host": ["{{api}}"], "path": ["escalations"], "query": [{"key": "status", "value": "open"}]}}
+        },
+        {
+          "name": "Ticket detail (transcript handed to the agent)",
+          "request": {"method": "GET", "url": {"raw": "{{api}}/escalations/{{ticket_id}}",
+            "host": ["{{api}}"], "path": ["escalations", "{{ticket_id}}"]}},
+          "event": [{"listen": "test", "script": {"exec": [
+            "const b = pm.response.json();",
+            "pm.test('agent receives the conversation', () => pm.expect(b.transcript.length).to.be.above(0));"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "Agent takeover -> resumes the suspended graph",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "url": {"raw": "{{api}}/sessions/{{escalated_session_id}}/agent-reply",
+              "host": ["{{api}}"], "path": ["sessions", "{{escalated_session_id}}", "agent-reply"]},
+            "body": {"mode": "raw", "raw": "{\n  \"message\": \"Karan here - I can see your parcel was held for address verification, and I have released it.\",\n  \"agent_name\": \"Karan\"\n}"}
+          },
+          "event": [{"listen": "test", "script": {"exec": [
+            "pm.test('200', () => pm.response.to.have.status(200));",
+            "const b = pm.response.json();",
+            "pm.test('human reply delivered', () => pm.expect(b.answer_type).to.eql('handoff_reply'));",
+            "pm.test('no longer waiting', () => pm.expect(b.awaiting_human).to.be.false);"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "Second takeover on the same session -> 409",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "url": {"raw": "{{api}}/sessions/{{escalated_session_id}}/agent-reply",
+              "host": ["{{api}}"], "path": ["sessions", "{{escalated_session_id}}", "agent-reply"]},
+            "body": {"mode": "raw", "raw": "{\n  \"message\": \"again\"\n}"}
+          },
+          "event": [{"listen": "test", "script": {"exec": [
+            "pm.test('409', () => pm.response.to.have.status(409));"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "Resolve the ticket",
+          "request": {"method": "POST", "url": {"raw": "{{api}}/escalations/{{ticket_id}}/resolve?note=handled by Karan",
+            "host": ["{{api}}"], "path": ["escalations", "{{ticket_id}}", "resolve"],
+            "query": [{"key": "note", "value": "handled by Karan"}]}}
+        }
+      ]
+    },
+    {
+      "name": "5 - Feedback & the refinement loop",
+      "item": [
+        {
+          "name": "Thumbs up",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "url": {"raw": "{{api}}/feedback", "host": ["{{api}}"], "path": ["feedback"]},
+            "body": {"mode": "raw", "raw": "{\n  \"message_id\": \"{{message_id}}\",\n  \"rating\": \"up\"\n}"}
+          },
+          "event": [{"listen": "test", "script": {"exec": [
+            "pm.test('201', () => pm.response.to.have.status(201));",
+            "pm.test('no review needed', () => pm.expect(pm.response.json().review_status).to.eql('not_required'));"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "Thumbs down with a comment",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "url": {"raw": "{{api}}/feedback", "host": ["{{api}}"], "path": ["feedback"]},
+            "body": {"mode": "raw", "raw": "{\n  \"message_id\": \"{{message_id}}\",\n  \"rating\": \"down\",\n  \"reason\": \"incomplete\",\n  \"comment\": \"did not mention the student discount\"\n}"}
+          },
+          "event": [{"listen": "test", "script": {"exec": [
+            "pm.test('201', () => pm.response.to.have.status(201));",
+            "const b = pm.response.json();",
+            "pm.collectionVariables.set('feedback_id', b.id);",
+            "pm.test('queued for review', () => pm.expect(b.review_status).to.eql('pending'));"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "Review queue (triaged disliked answers)",
+          "request": {"method": "GET", "url": {"raw": "{{api}}/feedback/review-queue",
+            "host": ["{{api}}"], "path": ["feedback", "review-queue"]}},
+          "event": [{"listen": "test", "script": {"exec": [
+            "const b = pm.response.json();",
+            "pm.test('queue populated', () => pm.expect(b.length).to.be.above(0));",
+            "pm.test('each item carries the fix it needs', () => {",
+            "  pm.expect(b[0].suggested_action).to.be.oneOf(['retrieval_gap','grounding_gap','scope_gap','answer_quality']);",
+            "  pm.expect(b[0]).to.have.property('question');",
+            "  pm.expect(b[0]).to.have.property('retrieved_sources');",
+            "});"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "Mark a review item actioned",
+          "request": {
+            "method": "PATCH",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "url": {"raw": "{{api}}/feedback/{{feedback_id}}", "host": ["{{api}}"], "path": ["feedback", "{{feedback_id}}"]},
+            "body": {"mode": "raw", "raw": "{\n  \"review_status\": \"actioned\",\n  \"reviewer_note\": \"added the student discount line to the membership policy\"\n}"}
+          }
+        },
+        {
+          "name": "Feedback on an unknown message -> 404",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "url": {"raw": "{{api}}/feedback", "host": ["{{api}}"], "path": ["feedback"]},
+            "body": {"mode": "raw", "raw": "{\n  \"message_id\": \"msg_does_not_exist\",\n  \"rating\": \"up\"\n}"}
+          },
+          "event": [{"listen": "test", "script": {"exec": [
+            "pm.test('404', () => pm.response.to.have.status(404));"
+          ], "type": "text/javascript"}}]
+        }
+      ]
+    },
+    {
+      "name": "6 - Analytics & operations",
+      "item": [
+        {
+          "name": "Analytics",
+          "request": {"method": "GET", "url": {"raw": "{{api}}/analytics", "host": ["{{api}}"], "path": ["analytics"]}},
+          "event": [{"listen": "test", "script": {"exec": [
+            "const b = pm.response.json();",
+            "pm.test('rates are valid proportions', () => {",
+            "  pm.expect(b.grounded_rate).to.be.within(0, 1);",
+            "  pm.expect(b.escalation_rate).to.be.within(0, 1);",
+            "  pm.expect(b.satisfaction_rate).to.be.within(0, 1);",
+            "});",
+            "pm.test('knowledge gaps reported', () => pm.expect(b.knowledge_gaps).to.be.an('array'));",
+            "console.log('intents:', JSON.stringify(b.intents));"
+          ], "type": "text/javascript"}}]
+        },
+        {
+          "name": "List sessions",
+          "request": {"method": "GET", "url": {"raw": "{{api}}/sessions?limit=20",
+            "host": ["{{api}}"], "path": ["sessions"], "query": [{"key": "limit", "value": "20"}]}}
+        },
+        {
+          "name": "Close a session",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Authorization", "value": "Bearer {{token}}"}],
+            "url": {"raw": "{{api}}/sessions/{{session_id}}/close",
+              "host": ["{{api}}"], "path": ["sessions", "{{session_id}}", "close"]}
+          }
+        },
+        {
+          "name": "Rebuild the index (after editing the knowledge base)",
+          "request": {"method": "POST", "url": {"raw": "{{api}}/kb/reindex?force=true",
+            "host": ["{{api}}"], "path": ["kb", "reindex"], "query": [{"key": "force", "value": "true"}]}}
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShopSphere Support Assistant</title>
+<style>
+  :root{
+    --bg:#0f1117; --panel:#171a23; --panel2:#1e2230; --line:#2a2f3e;
+    --text:#e8eaf0; --muted:#9aa3b8; --accent:#5b8cff; --accent2:#7c5cff;
+    --ok:#2fbf71; --warn:#f0a92e; --bad:#e5484d; --radius:12px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+       background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column}
+  header{display:flex;align-items:center;gap:12px;padding:12px 18px;background:var(--panel);
+         border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:16px;margin:0;font-weight:600}
+  .pill{font-size:11px;padding:3px 9px;border-radius:99px;background:var(--panel2);
+        border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+  .pill.on{color:var(--ok);border-color:#20563c}
+  .pill.off{color:var(--warn);border-color:#5b4520}
+  .spacer{flex:1}
+  main{flex:1;display:flex;min-height:0}
+  #chat{flex:1;display:flex;flex-direction:column;min-width:0}
+  #log{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:16px}
+  .msg{max-width:760px;display:flex;flex-direction:column;gap:6px}
+  .msg.user{align-self:flex-end;align-items:flex-end}
+  .bubble{padding:11px 14px;border-radius:var(--radius);white-space:pre-wrap;word-wrap:break-word}
+  .user .bubble{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff}
+  .bot .bubble{background:var(--panel);border:1px solid var(--line)}
+  .bot.escalation .bubble{border-color:#5b4520;background:#221c10}
+  .bot.refusal .bubble{border-color:#4a2a2c;background:#221416}
+  .bot.handoff_reply .bubble{border-color:#20563c;background:#10201a}
+  .meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:11px;color:var(--muted)}
+  .tag{padding:2px 7px;border-radius:99px;background:var(--panel2);border:1px solid var(--line)}
+  .tag.g{color:var(--ok)} .tag.n{color:var(--bad)} .tag.w{color:var(--warn)}
+  .srcs{font-size:11px;color:var(--muted);border-left:2px solid var(--line);padding-left:9px}
+  .srcs b{color:#c3cade;font-weight:500}
+  .fb{display:flex;gap:6px;align-items:center}
+  .fb button{background:var(--panel2);border:1px solid var(--line);color:var(--muted);
+             border-radius:7px;padding:3px 9px;cursor:pointer;font-size:12px}
+  .fb button:hover{color:var(--text);border-color:var(--accent)}
+  .fb button.sel{border-color:var(--accent);color:var(--accent)}
+  .fb input{background:var(--panel2);border:1px solid var(--line);color:var(--text);
+            border-radius:7px;padding:3px 8px;font-size:12px;width:190px}
+  form#composer{display:flex;gap:10px;padding:14px 18px;border-top:1px solid var(--line);
+                background:var(--panel)}
+  #input{flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--text);
+         border-radius:var(--radius);padding:11px 14px;font:inherit;resize:none;max-height:120px}
+  button.primary{background:var(--accent);border:0;color:#fff;border-radius:var(--radius);
+                 padding:0 20px;font-weight:600;cursor:pointer}
+  button.primary:disabled{opacity:.5;cursor:default}
+  aside{width:310px;border-left:1px solid var(--line);background:var(--panel);overflow-y:auto;
+        padding:16px;display:flex;flex-direction:column;gap:14px}
+  aside h2{font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin:0}
+  select,aside input,aside textarea{width:100%;background:var(--panel2);border:1px solid var(--line);
+        color:var(--text);border-radius:8px;padding:8px;font:inherit;font-size:13px}
+  aside button{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);
+        border-radius:8px;padding:8px;cursor:pointer;font-size:13px}
+  aside button:hover{border-color:var(--accent)}
+  .card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:11px;font-size:12px}
+  .card div{display:flex;justify-content:space-between;gap:8px;padding:2px 0}
+  .card span:last-child{color:var(--muted)}
+  .hint{font-size:11px;color:var(--muted)}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chips button{width:auto;font-size:11.5px;padding:5px 9px}
+  .typing{color:var(--muted);font-size:13px;font-style:italic}
+  code{background:var(--panel2);padding:1px 5px;border-radius:4px;font-size:11.5px}
+  @media(max-width:900px){aside{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>ShopSphere Support</h1>
+  <span class="pill" id="p-provider">provider …</span>
+  <span class="pill" id="p-kb">kb …</span>
+  <span class="pill" id="p-session">no session</span>
+  <span class="spacer"></span>
+  <span class="pill" id="p-esc"></span>
+</header>
+
+<main>
+  <section id="chat">
+    <div id="log"></div>
+    <form id="composer">
+      <textarea id="input" rows="1" placeholder="Ask about an order, refund, shipping, payment or Plus membership…" autocomplete="off"></textarea>
+      <button class="primary" id="send" type="submit">Send</button>
+    </form>
+  </section>
+
+  <aside>
+    <h2>Customer profile (mock CRM)</h2>
+    <select id="customer"><option value="">Anonymous (no profile)</option></select>
+    <div class="card" id="profile"><div><span>No profile selected</span><span></span></div></div>
+
+    <h2>Try these</h2>
+    <div class="chips" id="samples"></div>
+
+    <h2>Session</h2>
+    <div class="card" id="stats"></div>
+    <button id="reset" type="button">Start new session</button>
+
+    <h2>Human agent takeover</h2>
+    <p class="hint">When the bot escalates, the graph suspends at <code>await_human</code>. Reply here as the agent to resume it.</p>
+    <textarea id="agentMsg" rows="3" placeholder="Reply as the human agent…"></textarea>
+    <input id="agentName" placeholder="Agent name" value="Priya">
+    <button id="agentSend" type="button" disabled>Send as agent</button>
+  </aside>
+</main>
+
+<script>
+const API = "/api/v1";
+let sessionId = null, awaitingHuman = false, lastStats = {};
+
+const $ = (id) => document.getElementById(id);
+const log = $("log");
+
+const SAMPLES = [
+  "hi", "where is my order?", "how long do I have to return it?",
+  "how much is Plus per year?", "my app keeps crashing after the update",
+  "I was charged twice for one order", "do you ship to Dubai?",
+  "who won the world cup in 2018?", "this is useless, get me a human agent",
+];
+
+function el(tag, cls, text){ const e=document.createElement(tag); if(cls)e.className=cls;
+  if(text!==undefined)e.textContent=text; return e; }
+
+function addUser(text){
+  const w = el("div","msg user"); w.appendChild(el("div","bubble",text));
+  log.appendChild(w); log.scrollTop = log.scrollHeight;
+}
+
+function addBot(r){
+  const w = el("div","msg bot "+(r.answer_type||""));
+  w.appendChild(el("div","bubble", r.answer));
+
+  const meta = el("div","meta");
+  const tag=(t,c)=>{const s=el("span","tag"+(c?" "+c:""),t);meta.appendChild(s);};
+  if(r.answer_type) tag(r.answer_type);
+  if(r.intent) tag(r.intent.toLowerCase());
+  if(r.answer_type==="grounded") tag("grounded "+(r.top_score??0).toFixed(2),"g");
+  else if(r.answer_type==="refusal") tag("not in knowledge base","w");
+  if(r.sentiment && r.sentiment.label!=="neutral")
+    tag(r.sentiment.label.replace("_"," "), r.sentiment.label.includes("negative")?"n":"g");
+  if(r.sentiment && r.sentiment.frustration_level>0) tag("frustration "+r.sentiment.frustration_level,"n");
+  if(r.tools_used && r.tools_used.length) tag("tools: "+r.tools_used.join(", "));
+  if(r.escalation && r.escalation.ticket_id) tag("ticket "+r.escalation.ticket_id,"w");
+  if(r.latency_ms) tag(r.latency_ms+" ms");
+  if(r.path && r.path.length) tag(r.path.join(" → "));
+  w.appendChild(meta);
+
+  if(r.sources && r.sources.length){
+    const s = el("div","srcs");
+    s.appendChild(el("b","Sources"));
+    r.sources.forEach(x=>s.appendChild(el("div","", `${x.chunk_id} · ${x.citation} (${x.score.toFixed(2)})`)));
+    w.appendChild(s);
+  }
+
+  // Thumbs up/down + free-text feedback, tied to this message_id.
+  if(r.message_id){
+    const fb = el("div","fb");
+    const up = el("button","", "👍"), down = el("button","", "👎");
+    const note = el("input"); note.placeholder = "why? (optional)";
+    const mark=(btn,rating)=>{
+      btn.onclick = async ()=>{
+        up.classList.remove("sel"); down.classList.remove("sel"); btn.classList.add("sel");
+        await fetch(`${API}/feedback`,{method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({message_id:r.message_id,rating,comment:note.value||null,
+                               reason: rating==="down" ? "other" : null})});
+        note.value=""; note.placeholder="thanks — recorded";
+      };
+    };
+    mark(up,"up"); mark(down,"down");
+    fb.append(up,down,note); w.appendChild(fb);
+  }
+
+  log.appendChild(w); log.scrollTop = log.scrollHeight;
+}
+
+function setStats(r){
+  lastStats = {...lastStats, turns:r.turn_count, provider:r.provider, model:r.model,
+               grounded:r.grounded, intent:r.intent};
+  $("stats").innerHTML = Object.entries({
+    "Session": sessionId ? sessionId.slice(0,16)+"…" : "—",
+    "Turns": r.turn_count ?? 0,
+    "Last intent": r.intent ?? "—",
+    "Provider": r.provider ?? "—",
+    "Model": r.model ?? "—",
+    "Escalated": r.escalated ? "yes" : "no",
+  }).map(([k,v])=>`<div><span>${k}</span><span>${v}</span></div>`).join("");
+
+  awaitingHuman = !!r.awaiting_human;
+  $("agentSend").disabled = !awaitingHuman;
+  $("p-esc").textContent = awaitingHuman ? "waiting for human agent" : "";
+  $("p-esc").className = "pill " + (awaitingHuman ? "off" : "");
+  $("p-session").textContent = sessionId ? "session "+sessionId.slice(4,12) : "no session";
+}
+
+async function send(text){
+  addUser(text);
+  const typing = el("div","msg bot"); typing.appendChild(el("div","typing","Aria is looking that up…"));
+  log.appendChild(typing); log.scrollTop = log.scrollHeight;
+  $("send").disabled = true;
+  try{
+    const res = await fetch(`${API}/chat`,{method:"POST",headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({message:text, session_id:sessionId, customer_id: $("customer").value || null})});
+    const r = await res.json();
+    typing.remove();
+    if(!res.ok){ addBot({answer:"Error: "+(r.detail||res.status), answer_type:"refusal"}); return; }
+    sessionId = r.session_id; addBot(r); setStats(r);
+  }catch(e){ typing.remove(); addBot({answer:"Network error: "+e.message, answer_type:"refusal"}); }
+  finally{ $("send").disabled = false; $("input").focus(); }
+}
+
+$("composer").onsubmit = (e)=>{ e.preventDefault();
+  const v = $("input").value.trim(); if(!v) return; $("input").value=""; send(v); };
+$("input").onkeydown = (e)=>{ if(e.key==="Enter" && !e.shiftKey){ e.preventDefault(); $("composer").requestSubmit(); } };
+
+$("reset").onclick = ()=>{ sessionId=null; awaitingHuman=false; log.innerHTML="";
+  setStats({turn_count:0}); greet(); };
+
+$("agentSend").onclick = async ()=>{
+  const msg = $("agentMsg").value.trim(); if(!msg || !sessionId) return;
+  const res = await fetch(`${API}/sessions/${sessionId}/agent-reply`,{method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({message:msg, agent_name: $("agentName").value || "Support agent"})});
+  const r = await res.json();
+  if(!res.ok){ alert(r.detail || "Could not deliver reply"); return; }
+  $("agentMsg").value="";
+  addBot({answer:`[${r.agent_name}] ${r.answer}`, answer_type:"handoff_reply",
+          path:r.path, message_id:r.message_id});
+  setStats({...lastStats, awaiting_human:false, escalated:true, turn_count:lastStats.turns});
+};
+
+$("customer").onchange = async ()=>{
+  const id = $("customer").value;
+  if(!id){ $("profile").innerHTML = "<div><span>No profile selected</span><span></span></div>"; return; }
+  const p = await (await fetch(`${API}/crm/customers/${id}/profile`)).json();
+  $("profile").innerHTML = Object.entries({
+    "Name": p.first_name, "City": p.city, "Membership": p.membership_tier+(p.membership_plan?" · "+p.membership_plan:""),
+    "Support tier": p.support_tier, "Active orders": (p.active_order_ids||[]).join(", ")||"none",
+    "Open returns": p.open_return_count, "Loyalty points": p.loyalty_points,
+  }).map(([k,v])=>`<div><span>${k}</span><span>${v}</span></div>`).join("");
+};
+
+function greet(){
+  addBot({answer:"Hi, I'm Aria, the ShopSphere support assistant. Pick a customer profile on the right for personalised answers, or just ask a question.",
+          answer_type:"greeting"});
+}
+
+(async function init(){
+  SAMPLES.forEach(s=>{ const b=el("button","",s); b.type="button";
+    b.onclick=()=>{ $("input").value=s; $("composer").requestSubmit(); };
+    $("samples").appendChild(b); });
+
+  try{
+    const h = await (await fetch(`${API}/health`)).json();
+    const cfg = h.provider.configured;
+    $("p-provider").textContent = cfg.llm_available ? `${cfg.provider} · ${cfg.chat_model}` : "offline (extractive)";
+    $("p-provider").className = "pill " + (cfg.llm_available ? "on" : "off");
+    $("p-kb").textContent = `kb ${h.index.chunks} chunks · ${h.index.faq} faq · ${h.index.policy} policy`;
+    $("p-kb").className = "pill on";
+  }catch(e){ $("p-provider").textContent = "api unreachable"; }
+
+  try{
+    const cs = await (await fetch(`${API}/crm/customers`)).json();
+    cs.forEach(c=>{ const o=el("option","",`${c.name} · ${c.membership_tier} · ${c.city}`);
+      o.value=c.customer_id; $("customer").appendChild(o); });
+  }catch(e){}
+
+  setStats({turn_count:0}); greet(); $("input").focus();
+})();
+</script>
+</body>
+</html>
