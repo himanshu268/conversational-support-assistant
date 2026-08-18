@@ -30,11 +30,11 @@ git clone <this-repo> && cd assignment
 ./run.sh                      # sets up the venv, cleans data, builds the index, starts the API
 ```
 
-Or with Docker:
+Or with Docker — one command, everything on `:8000`:
 
 ```bash
 cp .env.example .env          # optional — it runs without a key
-docker compose up --build     # http://localhost:8000
+docker compose up --build     # http://localhost:8000  (chat UI + API + /docs)
 ```
 
 Then open **http://127.0.0.1:8000** for the chat UI, or `/docs` for the API.
@@ -580,10 +580,23 @@ means a provider outage degrades fluency, not grounding.
 ## Docker
 
 ```bash
-docker compose up --build                      # app on :8000, FAISS backend
-docker compose --profile chroma up --build      # app + a real Chroma vector database
-docker compose run --rm app pytest              # the suite inside the image
+docker compose up --build          # the whole demo: API + chat UI on :8000
 ```
+
+That one command is enough. The web chat UI is served by the backend itself at `/`, so
+there is no separate frontend container. Optional extras:
+
+```bash
+docker compose --profile ui up --build   # also the Streamlit analyst UI on :8501
+./docker-chroma.sh                       # also a real Chroma vector DB on :8001
+docker compose run --rm app pytest       # the suite inside the image
+```
+
+**Frontend and backend are the same container.** FastAPI serves `ui/web/index.html` at
+`/` and the API at `/api/v1/...`, on port 8000 — the UI is one self-contained HTML file
+with no build step, so there is nothing separate to host. Streamlit is the only frontend
+that gets its own container, and it is optional (`--profile ui`), reaching the backend
+over the compose network at `http://app:8000`.
 
 Two stages, non-root (uid 10001), and the embedding model, VADER lexicon and vector
 index are all baked in at build time — a container that downloads a model on first

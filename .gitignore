@@ -36,3 +36,6 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# Not part of this project — cache dropped in by an MCP server
+docs/motion-docs.db

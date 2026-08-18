@@ -1,16 +1,24 @@
 # ShopSphere Support Assistant
 #
-#   docker compose up --build                      app on http://localhost:8000
-#   docker compose --profile chroma up --build     app + a real Chroma vector database
-#   docker compose run --rm app pytest             the test suite inside the image
+#   docker compose up --build          the whole demo: API + chat UI on :8000
+#
+# That single command is enough. The web chat UI is served by the backend itself at
+# /, so there is no separate frontend container to run.
+#
+# Optional extras:
+#   docker compose --profile ui up --build        + Streamlit analyst UI on :8501
+#   ./docker-chroma.sh                            + a real Chroma vector DB on :8001
+#   docker compose run --rm app pytest            the test suite inside the image
 #   docker compose run --rm app python scripts/evaluate.py
 #
-# Add your key to .env first (cp .env.example .env). With no key the assistant
-# still runs in offline extractive mode, so this works before you have one.
+# Add a key to .env first if you want generated answers (cp .env.example .env).
+# With no key it still runs, in offline extractive mode.
 #
 # Requires Compose v2.24+ for the optional env_file form below.
 
 services:
+  # The backend AND the web chat UI. FastAPI serves ui/web/index.html at "/", so
+  # this one container is the full demo.
   app:
     build: .
     image: shopsphere-assistant
@@ -22,7 +30,6 @@ services:
     environment:
       ENVIRONMENT: development
       LOG_LEVEL: INFO
-      # Default backend. The chroma profile below overrides this.
       VECTOR_STORE: ${VECTOR_STORE:-faiss}
     volumes:
       # Databases only. The vector index lives at /app/index, baked into the image,
@@ -36,59 +43,29 @@ services:
       retries: 3
     restart: unless-stopped
 
-  # A real vector database, rather than the embedded index. Opt in with:
-  #   docker compose --profile chroma up --build
-  # Retrieval results are identical either way - tests/test_vector_backends.py
-  # asserts the same chunks and the same scores on both backends.
-  chroma:
-    image: chromadb/chroma:1.5.9
-    profiles: ["chroma"]
-    ports:
-      - "8001:8000"
-    volumes:
-      - chroma-data:/data
-    environment:
-      IS_PERSISTENT: "TRUE"
-      ANONYMIZED_TELEMETRY: "FALSE"
-    healthcheck:
-      test: ["CMD", "/bin/bash", "-c", "timeout 2 bash -c '</dev/tcp/127.0.0.1/8000'"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
-
-  # Same image and volume as `app`, pointed at the Chroma service. Only this
-  # variant runs under the chroma profile, so the two never fight over the port.
-  app-chroma:
+  # The Streamlit analyst view: the same chat plus live analytics and the
+  # knowledge-gap report. Optional, because the chat UI on :8000 already covers the
+  # demo. Same image - it only needs a different command.
+  ui:
     build: .
     image: shopsphere-assistant
-    profiles: ["chroma"]
+    profiles: ["ui"]
     ports:
-      - "8000:8000"
-    env_file:
-      - path: .env
-        required: false
+      - "8501:8501"
     environment:
-      ENVIRONMENT: development
-      VECTOR_STORE: chroma
-      CHROMA_HOST: chroma
-      CHROMA_PORT: "8000"
-    volumes:
-      - assistant-storage:/app/storage
-      # Chroma is embedded into the server, not the image, so this profile needs a
-      # writable index dir of its own for the manifest.
-      - assistant-index:/app/index
+      # Reaches the backend over the compose network, not localhost.
+      API_BASE_URL: http://app:8000
+    command:
+      - streamlit
+      - run
+      - ui/streamlit_app.py
+      - --server.address=0.0.0.0
+      - --server.port=8501
+      - --server.headless=true
     depends_on:
-      chroma:
+      app:
         condition: service_healthy
-    # The image ships a FAISS index; on this profile the corpus has to be embedded
-    # into Chroma once before serving.
-    command: >
-      sh -c "python scripts/build_index.py --force &&
-             uvicorn app.main:app --host 0.0.0.0 --port 8000"
     restart: unless-stopped
 
 volumes:
   assistant-storage:
-  assistant-index:
-  chroma-data:

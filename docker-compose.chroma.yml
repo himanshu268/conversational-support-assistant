@@ -1,0 +1,51 @@
+# Overlay that swaps the embedded FAISS index for a real Chroma vector database.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.chroma.yml up --build
+#   ./docker-chroma.sh          (the same thing, shorter)
+#
+# An overlay rather than a profile on purpose: a profile cannot replace the `app`
+# service, only add alongside it, so a second app container would fight over host
+# port 8000. Overlays merge into the same service instead.
+#
+# Retrieval results are identical either way - tests/test_vector_backends.py asserts
+# the same chunks and the same scores on both backends.
+
+services:
+  app:
+    environment:
+      VECTOR_STORE: chroma
+      CHROMA_HOST: chroma
+      CHROMA_PORT: "8000"
+    depends_on:
+      chroma:
+        condition: service_healthy
+    volumes:
+      - assistant-storage:/app/storage
+      # Chroma lives in the server, but the manifest is still written locally, so
+      # this profile needs a writable index dir of its own.
+      - assistant-index:/app/index
+    # The image ships a FAISS index; the corpus has to be embedded into Chroma once
+    # before serving.
+    command: >
+      sh -c "python scripts/build_index.py --force &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  chroma:
+    image: chromadb/chroma:1.5.9
+    ports:
+      - "8001:8000"
+    volumes:
+      - chroma-data:/data
+    environment:
+      IS_PERSISTENT: "TRUE"
+      ANONYMIZED_TELEMETRY: "FALSE"
+    healthcheck:
+      test: ["CMD", "/bin/bash", "-c", "timeout 2 bash -c '</dev/tcp/127.0.0.1/8000'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  assistant-index:
+  chroma-data:

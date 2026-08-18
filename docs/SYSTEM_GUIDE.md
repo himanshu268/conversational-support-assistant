@@ -423,13 +423,72 @@ docker compose up --build     # http://localhost:8000
 With no API key it still runs, in offline extractive mode — so this works before you have
 one.
 
+**One command is enough for the full demo** — the web chat UI is served by the backend
+itself, so there is no separate frontend container to start.
+
 | Command | What it does |
 |---|---|
-| `docker compose up --build` | App on `:8000`, FAISS backend |
-| `docker compose --profile chroma up --build` | App on `:8000` + a real Chroma vector database on `:8001` |
+| `docker compose up --build` | **The whole demo.** API + chat UI on `:8000`, FAISS backend |
+| `docker compose --profile ui up --build` | Also the Streamlit analyst UI on `:8501` |
+| `./docker-chroma.sh` | API + chat UI + a real **Chroma** vector database on `:8001` |
 | `docker compose run --rm app pytest` | The full test suite inside the image |
 | `docker compose run --rm app python scripts/evaluate.py` | The evaluation harness inside the image |
 | `make docker-down` | Tear down, including volumes |
+
+The Chroma variant is a compose **overlay**, not a profile:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.chroma.yml up --build
+# ./docker-chroma.sh is a shorthand for exactly that
+```
+
+A profile can only *add* a service, never replace one — so a profile-gated second app
+container ended up fighting the first over host port 8000. An overlay merges into the
+same `app` service instead. That was a real bug in the first version of this file, and
+it meant the documented Chroma command simply failed.
+
+## Where the frontend and backend are hosted
+
+Both in **one container, on one port**. This is the part that surprises people:
+
+```
+┌─ container: shopsphere-assistant ──────────── localhost:8000 ─┐
+│                                                               │
+│  uvicorn → FastAPI                                            │
+│    GET  /            → ui/web/index.html   ← the chat UI       │
+│    POST /api/v1/chat → the API                                │
+│    GET  /docs        → OpenAPI docs                            │
+└───────────────────────────────────────────────────────────────┘
+```
+
+FastAPI serves the web chat UI itself, from `app/main.py`:
+
+```python
+@app.get("/")
+def root():
+    index = WEB_DIR / "index.html"          # ui/web/index.html
+    if index.exists():
+        return FileResponse(index)
+    return RedirectResponse("/docs")
+```
+
+The UI is a single self-contained HTML file — no build step, no bundler, no
+`node_modules`, no second container. It calls the same API on the same origin, so
+there is no CORS hop in the default setup.
+
+| Surface | Where it lives | URL |
+|---|---|---|
+| Backend API | uvicorn in the `app` container | `http://localhost:8000/api/v1/...` |
+| Web chat UI | served by that same backend at `/` | `http://localhost:8000` |
+| OpenAPI docs | same backend | `http://localhost:8000/docs` |
+| Streamlit UI | its own container, **optional** | `http://localhost:8501` |
+| Terminal CLI | your shell, not a container | `./run.sh cli` |
+
+The Streamlit container runs the same image with a different command, and reaches the
+backend over the compose network at `http://app:8000` — not `localhost`, which inside a
+container would point at the Streamlit process itself.
+
+
 
 ### What the image does, and why
 

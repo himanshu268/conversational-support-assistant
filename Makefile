@@ -3,7 +3,7 @@ PY := .venv/bin/python
 PIP := .venv/bin/pip
 
 .PHONY: help setup data index api ui cli test eval seed demo clean reset check \
-        docker docker-run docker-test docker-chroma docker-down
+        docker docker-run docker-test docker-eval docker-ui docker-chroma docker-down
 
 help:
 	@echo "make setup   - create .venv and install dependencies"
@@ -21,6 +21,7 @@ help:
 	@echo "make docker        - build the image"
 	@echo "make docker-run    - run it on http://localhost:8000"
 	@echo "make docker-test   - run the test suite inside the image"
+	@echo "make docker-ui     - also run the Streamlit UI on :8501"
 	@echo "make docker-chroma - run app + a real Chroma vector database"
 
 setup:
@@ -81,8 +82,11 @@ docker-test:
 docker-eval:
 	docker compose run --rm app python scripts/evaluate.py
 
+docker-ui:
+	docker compose --profile ui up --build
+
 docker-chroma:
-	docker compose --profile chroma up --build
+	docker compose -f docker-compose.yml -f docker-compose.chroma.yml up --build
 
 docker-down:
-	docker compose --profile chroma down -v
+	docker compose -f docker-compose.yml -f docker-compose.chroma.yml --profile ui down -v
