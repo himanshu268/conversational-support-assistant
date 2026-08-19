@@ -72,6 +72,28 @@
   summary{cursor:pointer;font-size:12px;color:var(--muted)}
   .empty{color:var(--muted);font-size:12.5px;padding:14px;text-align:center}
   code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
+  /* Stored answers, shown inline so you can see what is actually indexed. */
+  .answer{margin:6px 0 0;font-size:12px;color:var(--muted);line-height:1.5;
+          white-space:pre-wrap;border-left:2px solid var(--line);padding-left:9px}
+  .answer.clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+                overflow:hidden}
+  .more{background:none;border:0;color:var(--accent);font-size:11px;padding:2px 0;
+        cursor:pointer}
+  .more:hover{text-decoration:underline}
+  .search{width:100%;margin:0 0 10px}
+  /* Upload */
+  #drop{border:1px dashed var(--line);border-radius:10px;padding:18px;text-align:center;
+        color:var(--muted);font-size:12.5px;cursor:pointer;transition:border-color .15s}
+  #drop:hover,#drop.over{border-color:var(--accent);color:var(--text)}
+  #drop b{color:var(--text);display:block;margin-bottom:4px;font-size:13px}
+  #fileInput{display:none}
+  .chunklist{font-size:11.5px;color:var(--muted);margin:8px 0 0;padding-left:16px}
+  .chunklist li{margin:0 0 3px}
+  /* Override banner replaces the raw chunk-id input. */
+  #overrideBar{display:none;align-items:center;gap:8px;background:#1b2436;
+               border:1px solid #2b3f6b;border-radius:8px;padding:8px 11px;font-size:12px}
+  #overrideBar.show{display:flex}
+  #overrideBar strong{color:var(--accent);font-weight:600}
 </style>
 </head>
 <body>
@@ -90,18 +112,25 @@
 
     <h2>Runtime entries <span class="hint">— added, overridden or retired here</span></h2>
     <div class="tscroll"><table id="entries">
-      <thead><tr><th>Question</th><th>Category</th><th>State</th><th>Chunk id</th><th></th></tr></thead>
+      <thead><tr><th>Question &amp; stored answer</th><th>Category</th><th>State</th><th></th></tr></thead>
       <tbody></tbody>
     </table></div>
 
     <h2 style="margin-top:22px">Authored corpus <span class="hint">— from data/, edit by overriding</span></h2>
-    <details>
-      <summary>Show the 86 authored entries</summary>
-      <div class="tscroll" style="margin-top:10px"><table id="files">
-        <thead><tr><th>Question</th><th>Type</th><th>Category</th><th></th></tr></thead>
+    <details id="filesBox">
+      <summary>Show what is stored — every question and its answer</summary>
+      <input class="search" id="fileSearch" placeholder="Filter by question, answer or category…">
+      <div class="tscroll"><table id="files">
+        <thead><tr><th>Question &amp; stored answer</th><th>Type</th><th>Category</th><th></th></tr></thead>
         <tbody></tbody>
       </table></div>
     </details>
+
+    <h2 style="margin-top:22px">Uploaded documents <span class="hint">— chunked and embedded for retrieval</span></h2>
+    <div class="tscroll"><table id="docs">
+      <thead><tr><th>Document</th><th>Category</th><th>Chunks</th><th>Size</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table></div>
   </section>
 
   <section>
@@ -119,6 +148,11 @@
     <h2 style="margin-top:22px" id="formTitle">Add a FAQ</h2>
     <form id="faqForm">
       <div class="flash" id="flash"></div>
+      <div id="overrideBar">
+        <span>Overriding <strong id="overrideOf"></strong></span>
+        <span class="spacer" style="flex:1"></span>
+        <button class="sm" id="clearOverride" type="button">Cancel</button>
+      </div>
       <div>
         <label for="question">Question <span class="hint">— phrase it the way a customer would</span></label>
         <input id="question" placeholder="Do you sell refurbished laptops?" required>
@@ -131,16 +165,29 @@
         <div style="flex:1"><label for="category">Category</label><select id="category"></select></div>
         <div style="flex:1"><label for="tags">Tags <span class="hint">comma separated</span></label><input id="tags" placeholder="refurbished, warranty"></div>
       </div>
-      <div>
-        <label for="chunkId">Override chunk id <span class="hint">— leave blank to add a new entry</span></label>
-        <input id="chunkId" placeholder="e.g. FAQ-009">
-      </div>
       <div class="row">
         <button class="primary" id="saveBtn" type="submit" disabled>Save &amp; re-embed</button>
         <button id="cancelEdit" type="button" hidden>Cancel edit</button>
       </div>
       <p class="hint">Saving re-embeds the corpus and then searches for this question to
         prove the change is live. Typically under a second.</p>
+    </form>
+
+    <h2 style="margin-top:22px">Upload a document</h2>
+    <form id="uploadForm">
+      <div id="drop">
+        <b>Choose a file or drop it here</b>
+        .txt · .md · .html · .csv · .json · text-based .pdf — up to 2 MB
+        <input type="file" id="fileInput" accept=".txt,.md,.markdown,.html,.htm,.csv,.json,.pdf">
+        <div id="fileName" class="hint" style="margin-top:8px"></div>
+      </div>
+      <div class="row">
+        <div style="flex:1"><label for="docCategory">Category</label><select id="docCategory"></select></div>
+        <div style="flex:1"><label for="docTitle">Title <span class="hint">optional</span></label><input id="docTitle" placeholder="from the filename"></div>
+      </div>
+      <button class="primary" id="uploadBtn" type="submit" disabled>Upload &amp; embed</button>
+      <p class="hint">The document is split on its own headings and paragraphs, then each
+        chunk is embedded. Uploaded content is retrieved and cited exactly like a FAQ.</p>
     </form>
   </section>
 </main>
@@ -149,6 +196,9 @@
 const API = "/api/v1";
 let token = sessionStorage.getItem("kbToken") || "";
 let editingId = null;
+let overrideChunkId = "";
+let allFiles = [];
+let pickedFile = null;
 
 const $ = (id) => document.getElementById(id);
 const authHeaders = () => token ? {"Authorization": "Bearer " + token} : {};
@@ -164,6 +214,7 @@ function setAuth(on, who){
   $("p-auth").textContent = on ? ("signed in as " + who) : "not signed in";
   $("p-auth").className = "pill " + (on ? "on" : "off");
   $("saveBtn").disabled = !on;
+  $("uploadBtn").disabled = !on || !pickedFile;
   $("loginBtn").hidden = on;
   $("logoutBtn").hidden = !on;
 }
@@ -187,18 +238,20 @@ async function loadOverview(){
     ["Added", o.manual_entries, "new entries"],
     ["Overridden", o.overrides, "authored entries"],
     ["Retired", o.disabled, "excluded"],
+    ["Documents", o.documents, `${o.document_chunks} chunks`],
   ].map(([k, v, s]) => `<div class="stat"><b>${v}</b><span>${k}</span><span style="display:block;opacity:.7">${s}</span></div>`).join("");
   $("p-index").textContent = o.indexed_chunks + " chunks indexed";
   $("p-index").className = "pill on";
 
-  const sel = $("category");
-  if(!sel.options.length){
+  ["category", "docCategory"].forEach(id => {
+    const sel = $(id);
+    if(sel.options.length) return;
     o.categories.forEach(c => {
       const opt = document.createElement("option");
       opt.value = c; opt.textContent = c.replace(/_/g, " ");
       sel.appendChild(opt);
     });
-  }
+  });
 }
 
 async function loadEntries(){
@@ -210,54 +263,121 @@ async function loadEntries(){
   }
   body.innerHTML = rows.map(r => `
     <tr>
-      <td class="q">${escapeHtml(r.question)}
-        ${(r.tags || []).map(t => `<span class="tag">${escapeHtml(t)}</span>`).join("")}</td>
+      <td class="q">${answerCell(r.question, r.answer,
+        (r.tags || []).map(t => ` <span class="tag">${escapeHtml(t)}</span>`).join(""))}</td>
       <td>${r.category.replace(/_/g, " ")}</td>
       <td>
         <span class="tag ${r.status === "active" ? "ok" : "warn"}">${r.status}</span>
         <span class="tag ${r.origin === "manual" ? "new" : ""}">${r.origin}</span>
       </td>
-      <td><code>${escapeHtml(r.chunk_id)}</code></td>
       <td style="white-space:nowrap">
-        <button class="sm" data-edit="${r.id}">Edit</button>
+        ${r.origin === "document" ? "" : `<button class="sm" data-edit="${r.id}">Edit</button>`}
         <button class="sm danger" data-del="${r.id}">Delete</button>
       </td>
     </tr>`).join("");
 
   body.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => startEdit(rows.find(r => r.id === b.dataset.edit)));
   body.querySelectorAll("[data-del]").forEach(b => b.onclick = () => remove(b.dataset.del));
+  wireToggles(body);
 }
 
 async function loadFiles(){
-  const rows = await api("/kb/faqs/files");
-  $("files").querySelector("tbody").innerHTML = rows.map(r => `
+  allFiles = await api("/kb/faqs/files");
+  renderFiles();
+}
+
+function renderFiles(){
+  const q = $("fileSearch").value.trim().toLowerCase();
+  const rows = q
+    ? allFiles.filter(r => (r.question + " " + r.answer + " " + r.category).toLowerCase().includes(q))
+    : allFiles;
+  const body = $("files").querySelector("tbody");
+  if(!rows.length){
+    body.innerHTML = `<tr><td colspan="4" class="empty">Nothing matches “${escapeHtml(q)}”.</td></tr>`;
+    return;
+  }
+  body.innerHTML = rows.map(r => `
     <tr>
-      <td class="q">${escapeHtml(r.question)}
-        ${r.overridden ? '<span class="tag new">overridden</span>' : ""}
-        ${r.disabled ? '<span class="tag warn">retired</span>' : ""}</td>
+      <td class="q">${answerCell(r.question, r.answer,
+        (r.overridden ? ' <span class="tag new">overridden</span>' : "")
+        + (r.disabled ? ' <span class="tag warn">retired</span>' : ""))}</td>
       <td>${r.doc_type}</td>
       <td>${r.category.replace(/_/g, " ")}</td>
       <td style="white-space:nowrap">
-        <button class="sm" data-override="${escapeHtml(r.chunk_id)}" data-q="${escapeHtml(r.question)}" data-cat="${r.category}">Override</button>
+        <button class="sm" data-override="${escapeHtml(r.chunk_id)}">Edit</button>
         ${r.disabled ? "" : `<button class="sm danger" data-disable="${escapeHtml(r.chunk_id)}">Retire</button>`}
       </td>
     </tr>`).join("");
+  wireToggles(body);
 
-  $("files").querySelectorAll("[data-override]").forEach(b => b.onclick = () => {
-    editingId = null;
-    $("formTitle").textContent = "Override an authored entry";
-    $("chunkId").value = b.dataset.override;
-    $("question").value = b.dataset.q;
-    $("category").value = b.dataset.cat;
-    $("answer").value = "";
-    $("answer").focus();
-    $("cancelEdit").hidden = false;
+  body.querySelectorAll("[data-override]").forEach(b => b.onclick = () => {
+    const row = allFiles.find(r => r.chunk_id === b.dataset.override);
+    startOverride(row);
   });
-  $("files").querySelectorAll("[data-disable]").forEach(b => b.onclick = () => disableFile(b.dataset.disable));
+  body.querySelectorAll("[data-disable]").forEach(b => b.onclick = () => disableFile(b.dataset.disable));
+}
+
+$("fileSearch").oninput = renderFiles;
+
+// Overriding is an action on a specific authored entry, so it is named rather than
+// asked for as an id — nobody should have to know what a chunk id is.
+function startOverride(row){
+  editingId = null;
+  overrideChunkId = row.chunk_id;
+  $("formTitle").textContent = "Edit an authored entry";
+  $("overrideOf").textContent = row.question;
+  $("overrideBar").classList.add("show");
+  $("question").value = row.question;
+  $("answer").value = row.answer;
+  $("category").value = row.category;
+  $("tags").value = (row.tags || []).join(", ");
+  $("cancelEdit").hidden = false;
+  $("answer").focus();
+  $("answer").scrollIntoView({block: "center", behavior: "smooth"});
+}
+
+$("clearOverride").onclick = resetForm;
+
+async function loadDocuments(){
+  const docs = await api("/kb/documents");
+  const body = $("docs").querySelector("tbody");
+  if(!docs.length){
+    body.innerHTML = `<tr><td colspan="5" class="empty">No documents uploaded — use the form on the right.</td></tr>`;
+    return;
+  }
+  body.innerHTML = docs.map(d => `
+    <tr>
+      <td><strong>${escapeHtml(d.title)}</strong>
+        <p class="answer">${escapeHtml(d.filename)} · ${d.char_count} chars of text</p></td>
+      <td>${d.category.replace(/_/g, " ")}</td>
+      <td>${d.chunk_count}</td>
+      <td>${fmtBytes(d.size_bytes)}</td>
+      <td><button class="sm danger" data-doc="${d.id}">Delete</button></td>
+    </tr>`).join("");
+  body.querySelectorAll("[data-doc]").forEach(b => b.onclick = () => removeDocument(b.dataset.doc));
 }
 
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, ch =>
   ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+
+// Stored answers are the whole point of the screen, so they render inline — clamped to
+// two lines with a toggle, because a full policy section would swamp the table.
+function answerCell(question, answer, extra = ""){
+  const long = (answer || "").length > 150;
+  return `<strong>${escapeHtml(question)}</strong>${extra}
+    <p class="answer${long ? " clamp" : ""}">${escapeHtml(answer || "(no answer stored)")}</p>
+    ${long ? '<button class="more" type="button" data-toggle>Show full answer</button>' : ""}`;
+}
+
+function wireToggles(root){
+  root.querySelectorAll("[data-toggle]").forEach(b => b.onclick = () => {
+    const p = b.previousElementSibling;
+    const clamped = p.classList.toggle("clamp");
+    b.textContent = clamped ? "Show full answer" : "Show less";
+  });
+}
+
+const fmtBytes = (n) => n < 1024 ? n + " B" : (n / 1024).toFixed(0) + " KB";
 
 function reportWrite(what, r){
   const chk = r.retrieval_check;
@@ -276,19 +396,22 @@ function reportWrite(what, r){
 // ── writes ───────────────────────────────────────────────────────────────────
 function resetForm(){
   editingId = null;
+  overrideChunkId = "";
   $("formTitle").textContent = "Add a FAQ";
-  ["question","answer","tags","chunkId"].forEach(id => $(id).value = "");
+  ["question","answer","tags"].forEach(id => $(id).value = "");
+  $("overrideBar").classList.remove("show");
   $("cancelEdit").hidden = true;
 }
 
 function startEdit(row){
   editingId = row.id;
+  overrideChunkId = "";
+  $("overrideBar").classList.remove("show");
   $("formTitle").textContent = "Edit entry";
   $("question").value = row.question;
   $("answer").value = row.answer;
   $("category").value = row.category;
   $("tags").value = (row.tags || []).join(", ");
-  $("chunkId").value = "";
   $("cancelEdit").hidden = false;
   $("answer").focus();
 }
@@ -303,7 +426,6 @@ $("faqForm").onsubmit = async (e) => {
     category: $("category").value,
     tags: $("tags").value.split(",").map(t => t.trim()).filter(Boolean),
   };
-  const chunkId = $("chunkId").value.trim();
   $("saveBtn").disabled = true;
   try{
     let r;
@@ -311,9 +433,9 @@ $("faqForm").onsubmit = async (e) => {
       r = await api(`/kb/faqs/${editingId}`, {method:"PUT", body: JSON.stringify(payload)});
       reportWrite("Entry updated", r);
     }else{
-      if(chunkId) payload.chunk_id = chunkId;
+      if(overrideChunkId) payload.chunk_id = overrideChunkId;
       r = await api("/kb/faqs", {method:"POST", body: JSON.stringify(payload)});
-      reportWrite(chunkId ? "Authored entry overridden" : "FAQ added", r);
+      reportWrite(overrideChunkId ? "Authored entry replaced" : "FAQ added", r);
     }
     resetForm();
     await refresh();
@@ -339,6 +461,62 @@ async function disableFile(chunkId){
   }catch(err){ flash("Could not retire: " + escapeHtml(err.message), false); }
 }
 
+// ── document upload ──────────────────────────────────────────────────────────
+function setPicked(file){
+  pickedFile = file || null;
+  $("fileName").textContent = pickedFile
+    ? `${pickedFile.name} · ${fmtBytes(pickedFile.size)}` : "";
+  $("uploadBtn").disabled = !token || !pickedFile;
+}
+
+$("drop").onclick = () => $("fileInput").click();
+$("fileInput").onchange = (e) => setPicked(e.target.files[0]);
+["dragenter","dragover"].forEach(ev => $("drop").addEventListener(ev, (e) => {
+  e.preventDefault(); $("drop").classList.add("over");
+}));
+["dragleave","drop"].forEach(ev => $("drop").addEventListener(ev, (e) => {
+  e.preventDefault(); $("drop").classList.remove("over");
+}));
+$("drop").addEventListener("drop", (e) => {
+  if(e.dataTransfer.files && e.dataTransfer.files[0]) setPicked(e.dataTransfer.files[0]);
+});
+
+$("uploadForm").onsubmit = async (e) => {
+  e.preventDefault();
+  if(!pickedFile) return;
+  const params = new URLSearchParams({category: $("docCategory").value});
+  if($("docTitle").value.trim()) params.set("title", $("docTitle").value.trim());
+  const form = new FormData();
+  form.append("file", pickedFile);
+  $("uploadBtn").disabled = true;
+  $("uploadBtn").textContent = "Embedding…";
+  try{
+    const res = await fetch(`${API}/kb/documents?` + params.toString(), {
+      method: "POST", headers: authHeaders(), body: form });
+    const body = await res.json();
+    if(!res.ok) throw new Error(body.detail || res.status);
+    const list = body.chunks.map(c =>
+      `<li><code>${escapeHtml(c.chunk_id)}</code> — ${c.chars} chars · ${escapeHtml(c.heading)}</li>`).join("");
+    flash(`<strong>${escapeHtml(body.document.title)}</strong> embedded as
+      ${body.document.chunk_count} chunk(s) in <code>${body.reindexed_ms} ms</code>;
+      <code>${body.indexed_chunks}</code> chunks indexed.
+      <ul class="chunklist">${list}</ul>`);
+    setPicked(null);
+    $("fileInput").value = ""; $("docTitle").value = "";
+    await refresh();
+  }catch(err){ flash("Upload failed: " + escapeHtml(err.message), false); }
+  finally{ $("uploadBtn").textContent = "Upload & embed"; $("uploadBtn").disabled = !token || !pickedFile; }
+};
+
+async function removeDocument(id){
+  if(!confirm("Delete this document and every chunk it contributed?")) return;
+  try{
+    const r = await api(`/kb/documents/${id}`, {method:"DELETE"});
+    reportWrite(`Deleted <code>${escapeHtml(r.deleted_chunk_id)}</code>`, r);
+    await refresh();
+  }catch(err){ flash("Could not delete: " + escapeHtml(err.message), false); }
+}
+
 // ── auth ─────────────────────────────────────────────────────────────────────
 $("loginForm").onsubmit = async (e) => {
   e.preventDefault();
@@ -360,7 +538,7 @@ $("logoutBtn").onclick = () => {
 };
 
 async function refresh(){
-  await Promise.all([loadOverview(), loadEntries(), loadFiles()]);
+  await Promise.all([loadOverview(), loadEntries(), loadFiles(), loadDocuments()]);
 }
 
 (async function init(){

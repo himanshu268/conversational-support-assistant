@@ -5,6 +5,7 @@ checkpoints are agent working memory, this is the audit/analytics record.
 """
 from __future__ import annotations
 
+import logging
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -27,6 +28,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
 from app.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 settings = get_settings()
 
@@ -135,6 +138,32 @@ class Feedback(Base):
     message: Mapped[MessageLog] = relationship(back_populates="feedback")
 
 
+class KBDocument(Base):
+    """A document uploaded through the admin UI and embedded into the index.
+
+    The extracted chunks are stored as `KBEntry` rows referencing this one, so a
+    document rides the same merge path as a hand-written FAQ — nothing in retrieval
+    needs to know where a chunk came from. Deleting the document deletes its chunks.
+    """
+
+    __tablename__ = "kb_documents"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("doc"))
+    filename: Mapped[str] = mapped_column(String(200))
+    title: Mapped[str] = mapped_column(String(200))
+    category: Mapped[str] = mapped_column(String(40), index=True)
+    content_type: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    chunk_count: Mapped[int] = mapped_column(Integer, default=0)
+    char_count: Mapped[int] = mapped_column(Integer, default=0)
+    author_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    entries: Mapped[list["KBEntry"]] = relationship(
+        back_populates="document", cascade="all, delete-orphan"
+    )
+
+
 class KBEntry(Base):
     """A knowledge-base entry authored or overridden at runtime.
 
@@ -164,13 +193,19 @@ class KBEntry(Base):
     status: Mapped[str] = mapped_column(String(16), default="active", index=True)
     # manual   -> a new entry created here
     # override -> replaces a file-based chunk with the same chunk_id
+    # document -> one chunk of an uploaded document
     origin: Mapped[str] = mapped_column(String(16), default="manual", index=True)
+    document_id: Mapped[Optional[str]] = mapped_column(
+        ForeignKey("kb_documents.id"), nullable=True, index=True
+    )
     author_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
+
+    document: Mapped[Optional[KBDocument]] = relationship(back_populates="entries")
 
 
 class Escalation(Base):
@@ -217,7 +252,47 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 
 
 def init_db() -> None:
+    """Create missing tables, then add any columns a newer model expects.
+
+    `create_all` creates tables but never alters an existing one, so a schema change
+    would silently not apply to a database that already exists — which for a reviewer
+    means "it worked on a clean checkout and broke on mine". This backfills added
+    columns instead of asking anyone to delete their data.
+
+    A real deployment uses Alembic; this is deliberately the smallest thing that keeps
+    a development database usable across a schema change, and it only ever ADDs.
+    """
     Base.metadata.create_all(engine)
+    _add_missing_columns()
+
+
+def _add_missing_columns() -> None:
+    from sqlalchemy import inspect as sa_inspect
+    from sqlalchemy import text
+
+    inspector = sa_inspect(engine)
+    existing_tables = set(inspector.get_table_names())
+
+    for table_name, table in Base.metadata.tables.items():
+        if table_name not in existing_tables:
+            continue
+        present = {c["name"] for c in inspector.get_columns(table_name)}
+        for column in table.columns:
+            if column.name in present:
+                continue
+            # SQLite can only add a nullable column (or one with a constant default),
+            # which is exactly what an additive model change should be anyway.
+            if not column.nullable and column.default is None:
+                logger.warning(
+                    "cannot add non-nullable column %s.%s to an existing table; "
+                    "delete storage/*.db to pick up this change",
+                    table_name, column.name,
+                )
+                continue
+            ddl = column.type.compile(engine.dialect)
+            with engine.begin() as conn:
+                conn.execute(text(f'ALTER TABLE "{table_name}" ADD COLUMN "{column.name}" {ddl}'))
+            logger.info("added column %s.%s", table_name, column.name)
 
 
 @contextmanager

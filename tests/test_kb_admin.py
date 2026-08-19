@@ -284,3 +284,196 @@ def test_the_admin_page_is_served(client):
     r = client.get("/admin")
     assert r.status_code == 200
     assert "Knowledge base" in r.text
+
+
+# ────────────────────────────── document upload ──────────────────────────────
+
+# Long enough to actually split. A short document packing into one chunk is correct
+# behaviour, not a bug: a 200-character fragment retrieves worse than a coherent
+# 600-character chunk, so the chunker merges undersized pieces on purpose.
+WARRANTY_DOC = b"""# Refurbished Device Warranty
+
+All refurbished devices are covered for 12 months from the delivery date. Coverage
+begins when the courier marks the parcel delivered, not when the order was placed.
+Coverage is tied to the device serial number rather than to the purchasing account,
+so it survives a gift or a resale within the warranty window.
+
+## What is excluded
+
+Physical damage, liquid damage and unauthorised repairs are not covered. Battery wear
+below 80 percent of original capacity is treated as normal use rather than a fault.
+Cosmetic marks disclosed on the product page at the time of purchase are excluded,
+as is any fault caused by third-party accessories or non-certified chargers.
+
+## Making a claim
+
+Open Account then Warranty Claims, upload a photo of the fault, and we respond within
+2 business days. Approved claims are collected by our courier at no charge, and
+replacement units ship within 5 business days of approval. If an identical model is
+unavailable we offer the nearest equivalent specification or a full refund.
+
+## Out of warranty repairs
+
+Paid repairs are always quoted before any work begins, and a quote stays valid for
+14 days from the date it is issued. Devices declined for repair are returned free of
+charge within 7 business days. Diagnostic fees are waived when a repair is approved.
+
+## Data and privacy
+
+Devices are wiped to factory settings before any repair begins, so back up anything
+you need first. We cannot recover data from a device once it has entered the repair
+process, and no customer data is retained after a claim is closed.
+"""
+
+
+@pytest.fixture()
+def uploaded(client, admin):
+    """A document in the index, removed afterwards."""
+    r = client.post(f"{PREFIX}/kb/documents", headers=admin,
+                    params={"category": "returns_refunds"},
+                    files={"file": ("refurb_warranty.md", WARRANTY_DOC, "text/markdown")})
+    assert r.status_code == 201, r.text
+    body = r.json()
+    yield body
+    client.delete(f"{PREFIX}/kb/documents/{body['document']['id']}", headers=admin)
+
+
+def test_uploading_a_document_requires_a_login(client):
+    r = client.post(f"{PREFIX}/kb/documents", params={"category": "shipping"},
+                    files={"file": ("x.md", b"# Title\n\nSome body text here.", "text/markdown")})
+    assert r.status_code == 401
+
+
+def test_an_uploaded_document_is_chunked_and_embedded(uploaded):
+    doc = uploaded["document"]
+    assert doc["chunk_count"] >= 2, "a document this long should split into several chunks"
+    assert doc["char_count"] > 0
+    assert uploaded["reindexed_ms"] > 0
+    assert len(uploaded["chunks"]) == doc["chunk_count"]
+    # Chunks carry their heading, so each one is readable on its own in a prompt.
+    assert all(c["heading"] for c in uploaded["chunks"])
+    # And none is a fragment too small to retrieve on its own.
+    assert all(c["chars"] > 100 for c in uploaded["chunks"]), \
+        [c["chars"] for c in uploaded["chunks"]]
+
+
+@pytest.mark.parametrize("question", [
+    "how long is the warranty on a refurbished device",
+    "is liquid damage covered",
+    "how do I claim a warranty repair",
+])
+def test_document_content_becomes_retrievable(client, uploaded, question):
+    body = _search(client, question)
+    assert body["grounded"] is True, question
+    assert any(r["chunk_id"].startswith("DOC-") for r in body["results"]), question
+
+
+def test_the_assistant_answers_from_an_uploaded_document(client, uploaded):
+    chat = client.post(f"{PREFIX}/chat", json={
+        "message": "is liquid damage covered on a refurbished device?"}).json()
+    assert chat["answer_type"] == "grounded"
+    assert any(s["chunk_id"].startswith("DOC-") for s in chat["sources"])
+    assert chat["verification"]["ok"] is True
+
+
+def test_deleting_a_document_removes_every_chunk_it_added(client, admin):
+    # A phrase only this document contains, so the check cannot pass by matching an
+    # authored FAQ on the same topic.
+    unique = "are devices wiped to factory settings before a repair"
+    before = client.get(f"{PREFIX}/kb/overview").json()["indexed_chunks"]
+    assert not _search(client, unique)["grounded"]
+
+    created = client.post(f"{PREFIX}/kb/documents", headers=admin,
+                          params={"category": "shipping"},
+                          files={"file": ("temp_policy.md", WARRANTY_DOC, "text/markdown")}).json()
+    doc_id = created["document"]["id"]
+    assert client.get(f"{PREFIX}/kb/overview").json()["indexed_chunks"] > before
+    assert _search(client, unique)["grounded"] is True
+
+    client.delete(f"{PREFIX}/kb/documents/{doc_id}", headers=admin)
+    after = client.get(f"{PREFIX}/kb/overview").json()
+    assert after["indexed_chunks"] == before
+    assert all(d["id"] != doc_id for d in client.get(f"{PREFIX}/kb/documents").json())
+    assert not _search(client, unique)["grounded"]
+
+
+def test_documents_are_listed_with_their_metadata(client, uploaded):
+    docs = client.get(f"{PREFIX}/kb/documents").json()
+    row = next(d for d in docs if d["id"] == uploaded["document"]["id"])
+    assert row["filename"] == "refurb_warranty.md"
+    assert row["chunk_count"] >= 2
+    assert row["size_bytes"] == len(WARRANTY_DOC)
+
+
+@pytest.mark.parametrize("filename,blob,expected", [
+    ("virus.exe", b"MZ\x90\x00", "not supported"),
+    ("blank.txt", b"    \n  ", "no readable text"),
+])
+def test_bad_uploads_are_refused_with_a_reason(client, admin, filename, blob, expected):
+    r = client.post(f"{PREFIX}/kb/documents", headers=admin,
+                    params={"category": "shipping"},
+                    files={"file": (filename, blob, "application/octet-stream")})
+    assert r.status_code == 422
+    assert expected in r.json()["detail"]
+
+
+def test_an_oversize_upload_is_refused(client, admin):
+    from app.services.kb_admin import MAX_UPLOAD_BYTES
+
+    big = b"This is a sentence of filler text used to exceed the upload limit. " * 40_000
+    assert len(big) > MAX_UPLOAD_BYTES
+    r = client.post(f"{PREFIX}/kb/documents", headers=admin,
+                    params={"category": "shipping"},
+                    files={"file": ("huge.txt", big, "text/plain")})
+    assert r.status_code == 422
+    assert "limit" in r.json()["detail"]
+
+
+# ────────────────────────────── what the admin screen shows ──────────────────────────────
+
+def test_authored_entries_expose_their_stored_answer(client):
+    """The screen has to show what is actually indexed, not just a title."""
+    rows = client.get(f"{PREFIX}/kb/faqs/files").json()
+    entry = next(r for r in rows if r["chunk_id"] == "FAQ-009")
+    assert entry["answer"], "the stored answer must be returned"
+    assert "30 days" in entry["answer"]
+    # The Q:/Category: framing is internal to embedding and should not leak to the UI.
+    assert not entry["answer"].startswith("Q:")
+
+
+def test_chunking_respects_document_structure():
+    """Fixed-width splitting produces chunks that start mid-sentence and retrieve badly."""
+    from app.rag.ingest import parse_document
+
+    chunks = parse_document("doc.md", WARRANTY_DOC)
+    assert len(chunks) >= 2
+    assert all(c.text.strip() for c in chunks)
+    # No chunk begins mid-sentence.
+    assert not any(c.text.lstrip()[:1].islower() for c in chunks), \
+        [c.text[:40] for c in chunks]
+    # Every chunk knows which section it came from, so it reads standalone in a prompt.
+    assert all(c.heading for c in chunks)
+
+
+def test_a_short_document_is_kept_as_one_chunk():
+    """Merging undersized pieces is deliberate: a fragment retrieves worse than a
+    coherent chunk, so the chunker packs rather than splitting on a fixed width."""
+    from app.rag.ingest import parse_document
+
+    short = b"# Tiny Policy\n\nGift cards are valid for 24 months from the issue date.\n"
+    chunks = parse_document("tiny.md", short)
+    assert len(chunks) == 1
+    assert "24 months" in chunks[0].text
+
+
+@pytest.mark.parametrize("filename,blob,needle", [
+    ("a.html", b"<h2>Heading</h2><p>Body &amp; more</p><script>bad()</script>", "Body & more"),
+    ("a.csv", b"question,answer\nWhat is X?,X is a thing.", "X is a thing"),
+    ("a.txt", b"Plain text content for the index.", "Plain text"),
+])
+def test_supported_formats_extract_text(filename, blob, needle):
+    from app.rag.ingest import extract_text
+
+    text = extract_text(filename, blob)
+    assert needle in text
+    assert "<script" not in text and "bad()" not in text

@@ -22,7 +22,7 @@ from typing import Any, Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db import KBEntry, new_id
+from app.db import KBDocument, KBEntry, new_id
 from app.services.mock_crm import _iso  # noqa: F401  (kept for date helpers parity)
 
 logger = logging.getLogger(__name__)
@@ -120,7 +120,10 @@ def overview(db: Session) -> dict[str, Any]:
     rows = list_entries(db)
     files = file_chunks()
     effective = load_chunks()
+    docs = list_documents(db)
     return {
+        "documents": len(docs),
+        "document_chunks": sum(1 for r in rows if r.origin == "document"),
         "file_entries": len(files),
         "file_faqs": sum(1 for c in files if c["doc_type"] == "faq"),
         "file_policy_sections": sum(1 for c in files if c["doc_type"] == "policy"),
@@ -244,6 +247,98 @@ def delete_entry(db: Session, entry_id: str) -> str:
     db.commit()
     logger.info("kb entry deleted chunk_id=%s (origin=%s)", chunk_id, origin)
     return chunk_id
+
+
+# ------------------------------------------------------------------ documents
+
+MAX_UPLOAD_BYTES = 2_000_000        # 2 MB: a support policy document, not a corpus
+
+
+def _document_title(filename: str) -> str:
+    stem = filename.rsplit(".", 1)[0].replace("_", " ").replace("-", " ").strip()
+    return (stem[:1].upper() + stem[1:])[:200] or filename
+
+
+def list_documents(db: Session) -> list[KBDocument]:
+    return list(db.execute(
+        select(KBDocument).order_by(KBDocument.created_at.desc())
+    ).scalars().all())
+
+
+def get_document(db: Session, document_id: str) -> KBDocument:
+    row = db.get(KBDocument, document_id)
+    if row is None:
+        raise KBEntryNotFound(document_id)
+    return row
+
+
+def add_document(
+    db: Session,
+    *,
+    filename: str,
+    raw: bytes,
+    category: str,
+    title: Optional[str] = None,
+    content_type: Optional[str] = None,
+    author_id: Optional[str] = None,
+) -> KBDocument:
+    """Parse, chunk and store an uploaded document as retrievable entries.
+
+    Each chunk becomes a KBEntry, so uploaded content goes through exactly the same
+    merge and embedding path as a hand-written FAQ. Nothing downstream needs to know a
+    chunk came from a file rather than a form.
+    """
+    from app.rag.ingest import parse_document
+
+    if category not in CATEGORIES:
+        raise ValueError(f"category must be one of {', '.join(CATEGORIES)}")
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise ValueError(
+            f"{filename} is {len(raw) // 1000} KB; the limit is "
+            f"{MAX_UPLOAD_BYTES // 1000} KB"
+        )
+
+    chunks = parse_document(filename, raw)
+    resolved_title = (title or _document_title(filename)).strip()
+
+    doc = KBDocument(
+        filename=filename, title=resolved_title, category=category,
+        content_type=content_type, size_bytes=len(raw), chunk_count=len(chunks),
+        char_count=sum(len(c.text) for c in chunks), author_id=author_id,
+    )
+    db.add(doc)
+    db.flush()                                     # need doc.id for the chunk ids
+
+    base = f"DOC-{_slug(resolved_title)}"[:36]
+    for chunk in chunks:
+        heading = chunk.heading or resolved_title
+        # The question line is what makes paraphrase retrieval work, so a document
+        # chunk gets a synthetic one from its heading rather than being embedded as
+        # bare prose.
+        db.add(KBEntry(
+            chunk_id=f"{base}-{doc.id.split('_')[1][:6]}-{chunk.index:02d}",
+            question=f"{resolved_title} - {heading}" if heading != resolved_title
+                     else resolved_title,
+            answer=chunk.text, category=category,
+            tags=["document", resolved_title.lower()[:40]],
+            status="active", origin="document", document_id=doc.id,
+            note=f"chunk {chunk.index + 1} of {len(chunks)} from {filename}",
+            author_id=author_id,
+        ))
+    db.commit()
+    db.refresh(doc)
+    logger.info("document ingested %s -> %d chunks", filename, len(chunks))
+    return doc
+
+
+def delete_document(db: Session, document_id: str) -> tuple[str, int]:
+    """Remove a document and every chunk it produced."""
+    doc = get_document(db, document_id)
+    filename, count = doc.filename, doc.chunk_count
+    db.delete(doc)                                 # cascade removes the KBEntry rows
+    db.commit()
+    logger.info("document deleted %s (%d chunks)", filename, count)
+    return filename, count
 
 
 # ------------------------------------------------------------------ embedding

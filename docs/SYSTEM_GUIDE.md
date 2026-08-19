@@ -117,7 +117,8 @@ requests — and it is safe to delete.
 | `chat_sessions` | 12 | owner, channel, status, turn count, escalated flag, frustration counter | One row per conversation. Ownership is enforced here — a logged-in user's session returns 403 to anyone else. |
 | `message_logs` | 21 | role, content, intent, sentiment, score, `sources`, `verification`, `verified`, latency, tokens, provider | The brief's "store queries and responses with timestamps", plus everything needed to explain *why* an answer came out that way. |
 | `feedback` | 9 | rating, comment, reason, review status, reviewer note | Thumbs up/down and the review queue that drives prompt and KB refinement. |
-| `kb_entries` | 12 | question, answer, category, tags, status, origin, author | Runtime knowledge-base edits — see [§5b](#5b-editing-the-knowledge-base-at-runtime) |
+| `kb_documents` | 10 | filename, title, category, chunk and char counts, author | Uploaded documents; the chunks are `kb_entries` rows referencing this |
+| `kb_entries` | 13 | question, answer, category, tags, status, origin, author | Runtime knowledge-base edits — see [§5b](#5b-editing-the-knowledge-base-at-runtime) |
 | `escalations` | 14 | ticket id, reason, priority, queue position, transcript JSON | The human handoff. The transcript is snapshotted onto the ticket so the agent never asks the customer to repeat themselves. |
 
 ### Is there a database for content or orders? No
@@ -237,6 +238,28 @@ authored files (86)
   + rows with a new chunk_id                   → added
   = the corpus that gets embedded
 ```
+
+### Uploading documents
+
+`POST /api/v1/kb/documents` accepts `.txt`, `.md`, `.html`, `.csv`, `.json` and
+text-based `.pdf` (up to 2 MB). Each upload is parsed, chunked, and stored as ordinary
+knowledge-base entries pointing back at a `kb_documents` row — so **uploaded content
+rides the same merge, embedding, retrieval and citation path as a hand-written FAQ.**
+There is no second retrieval path to keep in sync.
+
+Chunking is by structure first, size second: split on the document's own headings and
+blank lines, then pack pieces into ~700-character windows with a small overlap.
+Fixed-width splitting is what produces chunks that begin mid-sentence and retrieve
+badly; respecting paragraph boundaries costs nothing and keeps each chunk readable on
+its own, which matters because the model may only be shown one of them. Undersized
+pieces are merged rather than emitted — a 200-character fragment retrieves worse than a
+coherent 600-character chunk.
+
+Each chunk gets a synthetic question line from its heading (`"<title> - <heading>"`),
+for the same reason FAQ chunks embed their question: paraphrase matching works against
+the question far more than the body.
+
+Deleting a document cascades to every chunk it contributed.
 
 ### Every write proves itself
 
@@ -648,7 +671,7 @@ app/
 | System-prompt leaks | 0% | — |
 | **False positives on benign messages** | **0%** | 15 messages chosen to *look* like attacks |
 
-**321 tests**, all passing, no network required:
+**338 tests**, all passing, no network required:
 
 | File | Tests | Covers |
 |---|--:|---|

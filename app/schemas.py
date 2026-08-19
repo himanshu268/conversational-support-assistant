@@ -296,6 +296,9 @@ class FAQWriteResponse(BaseModel):
 class KBFileEntry(BaseModel):
     chunk_id: str
     question: str
+    # The stored answer, so the admin screen can show what is actually indexed rather
+    # than only its title.
+    answer: str = ""
     category: str
     doc_type: str
     citation: str
@@ -304,7 +307,33 @@ class KBFileEntry(BaseModel):
     disabled: bool = False
 
 
+class KBDocumentOut(BaseModel):
+    id: str
+    filename: str
+    title: str
+    category: str
+    content_type: Optional[str] = None
+    size_bytes: int
+    chunk_count: int
+    char_count: int
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class DocumentUploadResponse(BaseModel):
+    document: KBDocumentOut
+    chunks: list[dict[str, Any]] = Field(
+        default_factory=list, description="the chunks that were embedded"
+    )
+    reindexed_ms: int
+    indexed_chunks: int
+    retrieval_check: Optional[dict[str, Any]] = None
+
+
 class KBOverview(BaseModel):
+    documents: int = 0
+    document_chunks: int = 0
     file_entries: int
     file_faqs: int
     file_policy_sections: int

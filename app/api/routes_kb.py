@@ -15,16 +15,18 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.auth import current_user
 from app.db import User, get_db
 from app.schemas import (
+    DocumentUploadResponse,
     FAQCreateRequest,
     FAQOut,
     FAQUpdateRequest,
     FAQWriteResponse,
+    KBDocumentOut,
     KBFileEntry,
     KBOverview,
 )
@@ -88,13 +90,83 @@ def list_file_entries(db: Session = Depends(get_db)) -> list[KBFileEntry]:
     out = []
     for c in kb_admin.file_chunks():
         row = rows.get(c["chunk_id"])
+        # The stored chunk text is "Q: ...\nCategory: ...\nA: <answer>" for a FAQ and
+        # plain prose for a policy section. Show the answer, not the framing.
+        text = c["text"]
+        answer = text.split("\nA: ", 1)[1] if "\nA: " in text else text
         out.append(KBFileEntry(
-            chunk_id=c["chunk_id"], question=c["question"], category=c["category"],
-            doc_type=c["doc_type"], citation=c["citation"], tags=list(c["tags"]),
+            chunk_id=c["chunk_id"], question=c["question"], answer=answer,
+            category=c["category"], doc_type=c["doc_type"], citation=c["citation"],
+            tags=list(c["tags"]),
             overridden=bool(row and row.status == "active"),
             disabled=bool(row and row.status == "disabled"),
         ))
     return out
+
+
+# ------------------------------------------------------------------ documents
+
+@router.get("/documents", response_model=list[KBDocumentOut])
+def list_documents(db: Session = Depends(get_db)) -> list[KBDocumentOut]:
+    return [KBDocumentOut.model_validate(d) for d in kb_admin.list_documents(db)]
+
+
+@router.post("/documents", response_model=DocumentUploadResponse,
+             status_code=status.HTTP_201_CREATED)
+async def upload_document(
+    file: UploadFile = File(...),
+    category: str = Query(..., description="knowledge-base category for this document"),
+    title: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> DocumentUploadResponse:
+    """Upload a policy or help document; it is chunked, embedded and searchable.
+
+    Accepts .txt, .md, .html, .csv, .json and text-based .pdf. Each chunk becomes a
+    knowledge-base entry, so an uploaded document is retrieved and cited exactly like a
+    hand-written FAQ - there is no separate "document" retrieval path to keep in sync.
+    """
+    raw = await file.read()
+    try:
+        doc = kb_admin.add_document(
+            db, filename=file.filename or "upload", raw=raw, category=category,
+            title=title, content_type=file.content_type, author_id=user.id,
+        )
+    except kb_admin.KBEntryNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "not found")
+    except ValueError as exc:
+        # Covers unsupported type, empty/scanned PDF, oversize, unknown category.
+        raise HTTPException(422, str(exc))
+
+    result = kb_admin.reindex()
+    entries = kb_admin.list_entries(db)
+    chunks = [
+        {"chunk_id": e.chunk_id, "heading": e.question, "chars": len(e.answer),
+         "preview": e.answer[:160]}
+        for e in entries if e.document_id == doc.id
+    ]
+    return DocumentUploadResponse(
+        document=KBDocumentOut.model_validate(doc),
+        chunks=chunks,
+        reindexed_ms=result["reindexed_ms"],
+        indexed_chunks=result["index"]["chunks"],
+        retrieval_check=_retrieval_check(doc.title),
+    )
+
+
+@router.delete("/documents/{document_id}", response_model=FAQWriteResponse)
+def delete_document(
+    document_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> FAQWriteResponse:
+    """Remove a document and every chunk it contributed to the index."""
+    try:
+        filename, count = kb_admin.delete_document(db, document_id)
+    except kb_admin.KBEntryNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No document {document_id}")
+    logger.info("removed %s and its %d chunks", filename, count)
+    return _write_response(deleted_chunk_id=filename)
 
 
 @router.get("/faqs/{entry_id}", response_model=FAQOut)

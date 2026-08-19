@@ -223,7 +223,7 @@ kinds, plus 15 benign messages chosen to *look* like attacks:
 The false-positive rate is what keeps the rest honest: a filter that blocks
 everything scores 100% on attacks and is useless.
 
-Test suite: **321 tests**, all passing, no network required.
+Test suite: **338 tests**, all passing, no network required.
 
 ```
 tests/test_agent.py                 53   intent, sentiment, routing, memory, escalation, authz
@@ -234,7 +234,7 @@ tests/test_provider_config.py       27   gpt-5 reasoning params, offline fallbac
 tests/test_data_and_retrieval.py    26   cleaning correctness, retrieval quality, scope separation
 tests/test_grounding_guard.py       24   verification precision, both directions
 tests/test_vector_backends.py       20   FAISS/Chroma parity — same chunks, same scores
-tests/test_kb_admin.py              18   FAQ CRUD, asserted through retrieval not the DB
+tests/test_kb_admin.py              35   FAQ CRUD + document upload, asserted through retrieval
 tests/test_evaluation.py            17   the metrics above, as regression guards
 tests/test_feedback_and_logging.py  14   log completeness, feedback triage, analytics
 ```
@@ -306,9 +306,14 @@ hiding the one chunk that answered a payment question.
 - Frustration scored 0–3 per turn and accumulated across the session
 
 **Editing the knowledge base**
-- A `/admin` page to add, edit, override, retire and delete FAQs — no file editing, no
-  redeploy. Writes require a login, because the knowledge base is what every answer is
-  grounded in
+- A `/admin` page to add, edit, override, retire and delete FAQs, and to **upload
+  documents** — no file editing, no redeploy. Writes require a login, because the
+  knowledge base is what every answer is grounded in
+- **Document upload** (`.txt`, `.md`, `.html`, `.csv`, `.json`, text-based `.pdf`):
+  split on the document's own headings and paragraphs, embedded, and then retrieved and
+  cited exactly like a FAQ — there is no separate document retrieval path to keep in sync
+- Every stored question **and its answer** is visible on the page, so you can see what
+  is actually indexed rather than just a list of titles
 - Two layers that never fight: the authored corpus in `data/` stays the git-reviewable
   baseline; a `kb_entries` table holds runtime edits, which can *add* an entry,
   *override* an authored one by `chunk_id`, or *retire* one without touching its file
@@ -424,7 +429,10 @@ GET    /api/v1/health | /health/provider             config, index, live reachab
 GET    /api/v1/analytics                             volumes, quality, gaps
 GET    /api/v1/kb/search | /kb/stats                 raw retrieval scores (debugging)
 GET    /api/v1/kb/overview                           authored vs runtime vs indexed counts
-GET    /api/v1/kb/faqs | /kb/faqs/files              runtime entries · the authored corpus
+GET    /api/v1/kb/faqs | /kb/faqs/files              runtime entries · the authored corpus (with answers)
+GET    /api/v1/kb/documents                          uploaded documents
+POST   /api/v1/kb/documents                          upload → chunk → embed      (auth)
+DELETE /api/v1/kb/documents/{id}                     remove a doc and its chunks (auth)
 POST   /api/v1/kb/faqs                               add or override a FAQ        (auth)
 PUT    /api/v1/kb/faqs/{id}                          edit or disable an entry     (auth)
 DELETE /api/v1/kb/faqs/{id}                          delete; restores an override (auth)
