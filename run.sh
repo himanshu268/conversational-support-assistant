@@ -13,14 +13,28 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 PY=.venv/bin/python
+STAMP=.venv/.deps-installed
 
-if [ ! -d .venv ]; then
-  echo "==> creating virtualenv"
-  python3 -m venv .venv
+# Fail on the actual problem rather than 200 lines into pip's resolver.
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "!! python3 not found. Install Python 3.10+ from https://python.org and re-run." >&2
+  exit 1
+fi
+python3 - <<'EOF' || { echo "!! Python 3.10 or newer is required (the pinned dependencies need it)." >&2; exit 1; }
+import sys
+sys.exit(0 if sys.version_info >= (3, 10) else 1)
+EOF
+
+# Keyed on a stamp file, not on .venv existing: a Ctrl-C halfway through the first
+# pip install leaves a directory that looks finished, and every later run would skip
+# the install and fail on a missing import instead.
+if [ ! -f "$STAMP" ]; then
+  [ -d .venv ] || { echo "==> creating virtualenv"; python3 -m venv .venv; }
   .venv/bin/pip install --upgrade pip >/dev/null
-  echo "==> installing dependencies (this takes a few minutes the first time)"
+  echo "==> installing dependencies (a few minutes and ~1.5 GB, first time only)"
   .venv/bin/pip install -r requirements.txt
   $PY -c "import nltk; nltk.download('vader_lexicon', quiet=True)"
+  touch "$STAMP"
 fi
 
 [ -f .env ] || { cp .env.example .env; echo "==> created .env from .env.example"; }

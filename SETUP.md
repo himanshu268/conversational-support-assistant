@@ -1,5 +1,44 @@
 # Setup and running
 
+## The short version
+
+You need **Python 3.10 or newer** and nothing else. No Node, no Docker, no database to
+install — SQLite is built into Python. You do **not** install the requirements yourself.
+
+```bash
+cd assignment
+./run.sh
+```
+
+`run.sh` creates the virtualenv, installs everything in `requirements.txt` into it,
+downloads what it needs and builds the search index, then starts the app. First run takes
+5–10 minutes and ~2.5 GB of disk; after that it starts in seconds. Nothing is installed
+system-wide — it all lives in `.venv/`, and deleting the folder removes every trace.
+
+Then open **http://127.0.0.1:8000** and type a question. Log in as `aarti` /
+`Sup3rSecret!` when it asks.
+
+Every other `./run.sh` subcommand does that same setup first, so `./run.sh test` works on
+a fresh clone with no preparation at all. It only ever installs once.
+
+> **Windows:** `run.sh` is a bash script — run it in **Git Bash** or **WSL**, both of which
+> come with Git for Windows. In PowerShell or `cmd`, follow [step by step](#step-by-step-if-you-prefer)
+> instead, replacing `python3` with `python` and `.venv/bin/` with `.venv\Scripts\`.
+
+If you want an API key, paste it into the `.env` that the first run creates:
+
+```bash
+echo 'LLM_API_KEY=sk-...' >> .env      # then restart ./run.sh
+```
+
+Without a key everything still works — retrieval, escalation, the admin page, feedback —
+the assistant just quotes the knowledge base instead of writing prose around it.
+
+---
+
+The rest of this file is detail: the Docker path, each step spelled out, and what to do
+when something goes wrong.
+
 Two ways to run this. Pick one.
 
 | | Command | When |
@@ -85,8 +124,31 @@ users and the pre-filled demo credentials will not exist yet.
 ./run.sh eval         # behavioural + adversarial evaluation
 ```
 
+Each of these runs the same first-time setup before it does anything, so any of them is a
+valid *first* command on a fresh clone. The install happens once — a stamp file inside the
+virtualenv records it, so an interrupted install is retried rather than skipped.
+
 `make help` lists the same via Make, plus `make audit` (checks every assignment
 requirement against the code) and `make check` (data → index → tests → eval → audit).
+
+### Step by step, if you prefer
+
+Exactly what `run.sh` does, in case you would rather see each part, or you are on Windows
+without Git Bash. On Windows use `python` for `python3`, and `.venv\Scripts\` for
+`.venv/bin/`.
+
+```bash
+python3 -m venv .venv                              # 1. isolated environment
+.venv/bin/pip install -r requirements.txt          # 2. dependencies (~1.5 GB, few minutes)
+.venv/bin/python -c "import nltk; nltk.download('vader_lexicon')"   # 3. sentiment lexicon
+cp .env.example .env                               # 4. config; add LLM_API_KEY if you have one
+.venv/bin/python scripts/clean_data.py             # 5. data/raw -> data/cleaned (86 chunks)
+.venv/bin/python scripts/build_index.py --force    # 6. embed them into the FAISS index
+.venv/bin/uvicorn app.main:app --reload --port 8000  # 7. run
+```
+
+Steps 5 and 6 are one-time — the outputs are files on disk. `make setup data index api` is
+the same sequence.
 
 ---
 

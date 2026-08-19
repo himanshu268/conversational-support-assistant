@@ -25,14 +25,21 @@ OpenAI-compatible endpoint via one env var — and still runs with no API key at
 
 ## Quick start
 
+**Python 3.10+ is the only prerequisite.** No Node, no Docker, no database server —
+SQLite is inside Python. You do not install the requirements yourself.
+
 ```bash
 git clone <this-repo> && cd assignment
 ./run.sh all
 ```
 
-One command: it creates the venv, installs dependencies, cleans the dataset, builds the
-vector index, and starts the API, the chat UI, the knowledge-base editor and Streamlit.
-First run takes 5–10 minutes; after that, seconds.
+That one command creates the virtualenv, installs the dependencies into it, cleans the
+dataset, builds the vector index, and starts the API, the chat UI, the knowledge-base
+editor and Streamlit. First run takes 5–10 minutes; after that, seconds. Nothing lands
+outside `.venv/`. Log in as `aarti` / `Sup3rSecret!`.
+
+On Windows, run it in Git Bash or WSL — or follow the
+[step-by-step commands](SETUP.md#step-by-step-if-you-prefer).
 
 Or with Docker — one command, everything on `:8000`:
 
@@ -101,7 +108,7 @@ provider as `openai`.
 ```bash
 ./run.sh cli      # terminal chat client (no server needed)
 ./run.sh ui       # Streamlit frontend (needs the API running)
-./run.sh test     # 175 tests
+./run.sh test     # 356 tests
 ./run.sh eval     # behavioural evaluation on 45 labelled cases
 make seed         # load demo conversations, feedback and a live ticket
 ```
@@ -439,7 +446,7 @@ record. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#two-kinds-of-memory).
 
 ## API
 
-27 endpoints. Interactive docs at `/docs`; Postman collection in
+35 paths, 39 operations. Interactive docs at `/docs`; Postman collection in
 [`postman/`](postman/).
 
 ```
@@ -727,7 +734,7 @@ silently stopped covering.
 make setup     # venv + dependencies + VADER lexicon + .env
 make data      # raw -> cleaned
 make index     # build the FAISS index
-make test      # 175 tests
+make test      # 356 tests
 make eval      # behavioural evaluation
 make audit     # every brief requirement, checked against the code
 make check     # data + index + tests + eval + audit, end to end

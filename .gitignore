@@ -41,3 +41,8 @@ Thumbs.db
 
 # Not part of this project — cache dropped in by an MCP server
 docs/motion-docs.db
+
+# scratch probes used while debugging; never part of the submission.
+# The negation matters: _*.py also matches __init__.py.
+_*.py
+!__init__.py
