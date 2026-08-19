@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-# One-command bootstrap + run.
-#   ./run.sh              start the API (sets everything up first)
-#   ./run.sh ui           start the Streamlit frontend
-#   ./run.sh cli          start the terminal client
-#   ./run.sh test         run the test suite (256 tests)
-#   ./run.sh eval         run the behavioural evaluation
+# One-command bootstrap + run. Creates the venv, installs dependencies, cleans the
+# dataset and builds the vector index on first use, then starts what you asked for.
+#
+#   ./run.sh              API + chat UI + admin + docs on :8000   <- start here
+#   ./run.sh all          the above AND the Streamlit UI on :8501
+#   ./run.sh ui           Streamlit only (needs the API already running)
+#   ./run.sh cli          terminal client, no server needed
+#   ./run.sh test         the test suite
+#   ./run.sh eval         the behavioural evaluation
+#   ./run.sh seed         load demo conversations, feedback and a live ticket
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -32,11 +36,38 @@ if [ ! -d storage/index/faiss ]; then
 fi
 
 case "${1:-api}" in
-  api)  echo "==> API on http://127.0.0.1:8000 (chat UI at /, docs at /docs)"
+  all)
+    # Two processes, one command. The API goes to the background; Streamlit runs in
+    # the foreground so Ctrl-C stops both rather than orphaning the API.
+    echo "==> starting the API on :8000"
+    .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 &
+    API_PID=$!
+    trap 'echo; echo "==> stopping"; kill $API_PID 2>/dev/null || true' EXIT INT TERM
+
+    for i in $(seq 1 60); do
+      curl -fsS http://127.0.0.1:8000/healthz >/dev/null 2>&1 && break
+      if ! kill -0 $API_PID 2>/dev/null; then
+        echo "!! the API exited during startup" >&2; exit 1
+      fi
+      sleep 1
+    done
+
+    echo "==> ready"
+    echo "    chat UI     http://127.0.0.1:8000"
+    echo "    knowledge   http://127.0.0.1:8000/admin"
+    echo "    API docs    http://127.0.0.1:8000/docs"
+    echo "    streamlit   http://127.0.0.1:8501  (starting…)"
+    echo
+    exec .venv/bin/streamlit run ui/streamlit_app.py \
+         --server.address=127.0.0.1 --server.port=8501 --server.headless=true
+    ;;
+  seed) exec $PY scripts/seed_demo.py --reset ;;
+  api)  echo "==> API on http://127.0.0.1:8000"
+        echo "    chat UI at /, knowledge base at /admin, docs at /docs"
         exec .venv/bin/uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 ;;
   ui)   exec .venv/bin/streamlit run ui/streamlit_app.py ;;
   cli)  exec $PY ui/cli.py --customer CUST-10001 ;;
   test) exec $PY -m pytest ;;
   eval) exec $PY scripts/evaluate.py --json eval_report.json ;;
-  *)    echo "usage: ./run.sh [api|ui|cli|test|eval]"; exit 1 ;;
+  *)    echo "usage: ./run.sh [api|all|ui|cli|test|eval|seed]"; exit 1 ;;
 esac

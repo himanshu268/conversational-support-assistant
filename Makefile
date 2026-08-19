@@ -2,13 +2,14 @@
 PY := .venv/bin/python
 PIP := .venv/bin/pip
 
-.PHONY: help setup data index api ui cli test eval seed demo clean reset check audit \
+.PHONY: help setup data index all api ui cli test eval seed demo clean reset check audit \
         docker docker-up docker-run docker-test docker-eval docker-ui docker-chroma docker-down
 
 help:
 	@echo "make setup   - create .venv and install dependencies"
 	@echo "make data    - clean the raw dataset into data/cleaned/"
 	@echo "make index   - build the FAISS index"
+	@echo "make all     - backend + chat UI + admin + Streamlit, one command"
 	@echo "make api     - run the FastAPI backend (http://127.0.0.1:8000)"
 	@echo "make ui      - run the Streamlit frontend (needs the API running)"
 	@echo "make cli     - run the terminal client (no server needed)"
@@ -40,6 +41,9 @@ data:
 index:
 	$(PY) scripts/build_index.py --force
 
+all:
+	./run.sh all
+
 api:
 	.venv/bin/uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
@@ -69,6 +73,8 @@ reset:
 	rm -f storage/checkpoints.db storage/checkpoints.db-wal storage/checkpoints.db-shm
 	@echo "Databases reset."
 
+# NB: clean never touches .env or data/ — your API key and the authored corpus are not
+# disposable state. Only generated artefacts are removed.
 clean: reset
 	rm -rf storage/index .pytest_cache eval_report.json
 	find . -type d -name __pycache__ -prune -exec rm -rf {} +

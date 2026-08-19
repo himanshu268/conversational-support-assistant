@@ -499,7 +499,7 @@ to the ticket instead of answered.
 
 ## 12. Running it in Docker
 
-Step-by-step walkthrough with expected output: **[../DOCKER.md](../DOCKER.md)**.
+Step-by-step setup for both paths: **[../SETUP.md](../SETUP.md)**.
 
 ```bash
 cp .env.example .env          # optional: add OPENAI_API_KEY

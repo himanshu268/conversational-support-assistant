@@ -27,8 +27,12 @@ OpenAI-compatible endpoint via one env var — and still runs with no API key at
 
 ```bash
 git clone <this-repo> && cd assignment
-./run.sh                      # sets up the venv, cleans data, builds the index, starts the API
+./run.sh all
 ```
+
+One command: it creates the venv, installs dependencies, cleans the dataset, builds the
+vector index, and starts the API, the chat UI, the knowledge-base editor and Streamlit.
+First run takes 5–10 minutes; after that, seconds.
 
 Or with Docker — one command, everything on `:8000`:
 
@@ -37,8 +41,14 @@ cp .env.example .env          # optional — it runs without a key
 docker compose up --build     # http://localhost:8000  (chat UI + API + /docs)
 ```
 
-Then open **http://127.0.0.1:8000** for the chat UI, **`/admin`** to edit the knowledge
-base, or **`/docs`** for the API.
+| | |
+|---|---|
+| http://127.0.0.1:8000 | the chat UI |
+| http://127.0.0.1:8000/admin | edit FAQs, upload documents |
+| http://127.0.0.1:8000/docs | interactive API docs |
+| http://127.0.0.1:8501 | Streamlit analyst view |
+
+Full setup, both paths, with troubleshooting: **[SETUP.md](SETUP.md)**.
 
 The first run downloads the embedding model (~90 MB) and takes a few minutes.
 Afterwards it starts in seconds.
@@ -636,14 +646,11 @@ means a provider outage degrades fluency, not grounding.
 
 ## Docker
 
-Full walkthrough, including what to click and what to expect:
-**[DOCKER.md](DOCKER.md)**.
+Full walkthrough in **[SETUP.md](SETUP.md#with-docker)**.
 
 ```bash
 ./docker-up.sh                     # build, start, wait for healthy, smoke-test
 ```
-
-Or by hand: `docker compose up --build`.
 
 That one command is enough. The web chat UI is served by the backend itself at `/`, so
 there is no separate frontend container. Optional extras:
@@ -705,6 +712,7 @@ Editing the knowledge base: change the files in `data/raw/`, then
 
 ## Further reading
 
+- **[SETUP.md](SETUP.md)** — setup and running, with and without Docker, plus a five-minute demo tour and troubleshooting
 - **[docs/SYSTEM_GUIDE.md](docs/SYSTEM_GUIDE.md)** — the complete reference: where every kind of data lives, real vs mock, the vector-store question, all 28 endpoints, Docker, recommendations
 - **[docs/SAFETY.md](docs/SAFETY.md)** — grounding verification and the three injection layers, with the measurements
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — the graph, memory model, retrieval design, provider abstraction
