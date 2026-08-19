@@ -20,6 +20,9 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_JWT_SECRET = "change-me-in-production-please-32chars-min"
 
 Provider = Literal["openai", "offline"]
+# The values OpenAI accepts. A Literal so a typo fails at startup rather than on the
+# first customer message.
+ReasoningEffort = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
 VectorStore = Literal["faiss", "chroma"]
 EmbeddingBackend = Literal["local", "openai"]
 
@@ -84,13 +87,22 @@ class Settings(BaseSettings):
     # Point at any OpenAI-compatible endpoint (self-hosted vLLM/Ollama, a gateway,
     # a proxy, or a local mock) without touching code.
     llm_base_url: str | None = None
-    llm_temperature: float = 0.0          # grounded, deterministic answers
-    # "none" turns gpt-5's reasoning off, which is what makes temperature=0 apply.
-    # It is also the right setting for this task: grounded restatement of retrieved
-    # facts does not benefit from a reasoning budget, and paying for one makes every
-    # turn slower and more expensive. Raise it ("low"/"medium"/"high") only if you
-    # accept losing temperature control.
-    llm_reasoning_effort: str = "none"
+    llm_temperature: float = 0.0
+
+    # Reasoning is ON. Note the trade-off, because it is not optional: a gpt-5 model
+    # accepts temperature ONLY when reasoning is off, so with any effort above "none"
+    # `llm_temperature` no longer applies and sampling is on. Repeatability therefore
+    # comes from the answer contract in the prompt and, decisively, from the
+    # post-generation verification in app/agent/verify.py - which is checked, not
+    # hoped for. Set "none" if you need temperature control back instead.
+    llm_reasoning_effort: ReasoningEffort = "low"
+
+    # Reasoning tokens are billed as OUTPUT tokens and count against the same budget
+    # as the answer. With only `llm_max_tokens` available, reasoning can consume the
+    # whole allowance and the model returns empty content - which would silently
+    # degrade every answer to the extractive fallback. This headroom is added on top
+    # of the answer budget whenever reasoning is enabled.
+    llm_reasoning_token_headroom: int = 2500
     llm_max_tokens: int = 700
     llm_timeout: int = 45
     llm_max_retries: int = 3
@@ -208,6 +220,23 @@ class Settings(BaseSettings):
         return self.chat_model.lower().startswith(REASONING_MODEL_PREFIXES)
 
     @property
+    def reasoning_enabled(self) -> bool:
+        """A reasoning model actually doing reasoning."""
+        return self.is_reasoning_model and self.llm_reasoning_effort != "none"
+
+    @property
+    def effective_max_tokens(self) -> int:
+        """Answer budget, plus headroom for reasoning tokens when they apply."""
+        if self.reasoning_enabled:
+            return self.llm_max_tokens + self.llm_reasoning_token_headroom
+        return self.llm_max_tokens
+
+    @property
+    def temperature_applies(self) -> bool:
+        """False when the provider will ignore temperature (reasoning models)."""
+        return not self.reasoning_enabled
+
+    @property
     def provider_defaults(self) -> dict[str, str]:
         return PROVIDER_DEFAULTS.get(self.llm_provider, PROVIDER_DEFAULTS["openai"])
 
@@ -243,13 +272,23 @@ class Settings(BaseSettings):
                 if self.embedding_backend == "local"
                 else self.openai_embedding_model
             ),
-            "temperature": self.llm_temperature,
-            # Only meaningful when a model is actually configured; offline mode
-            # reports None here for the same reason it reports no chat_model.
+            # Report the temperature the provider will actually honour, not the one
+            # we asked for - a reasoning model silently ignores it.
+            "temperature": self.llm_temperature if self.temperature_applies else None,
+            "temperature_applies": self.temperature_applies,
+            # Only meaningful when a model is configured; offline mode reports None
+            # here for the same reason it reports no chat_model.
             "reasoning_effort": (
                 self.llm_reasoning_effort
                 if self.llm_available and self.is_reasoning_model
                 else None
+            ),
+            "max_output_tokens": self.effective_max_tokens if self.llm_available else None,
+            # What repeatability rests on, given the above.
+            "determinism": (
+                "prompt contract + post-generation verification"
+                if self.llm_available and not self.temperature_applies
+                else "temperature=0 + post-generation verification"
             ),
             "llm_available": self.llm_available,
             "retrieval_top_k": self.retrieval_top_k,

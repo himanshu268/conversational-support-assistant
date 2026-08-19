@@ -52,7 +52,7 @@ answers quoted from the knowledge base. For generated answers, add your key to
 LLM_PROVIDER=openai
 OPENAI_API_KEY=sk-...
 LLM_MODEL=gpt-5-mini
-LLM_REASONING_EFFORT=none      # keeps temperature=0 in force — see below
+LLM_REASONING_EFFORT=low       # reasoning on — see the note below
 ```
 
 Confirm with `curl localhost:8000/api/v1/health/provider`.
@@ -61,14 +61,29 @@ Any OpenAI-compatible endpoint works through the same path — a self-hosted vLL
 Ollama, a gateway — by setting `LLM_BASE_URL` and `LLM_MODEL` and leaving the
 provider as `openai`.
 
-> **Why `LLM_REASONING_EFFORT=none`.** gpt-5 models accept only `temperature=1`
-> unless reasoning is switched off, and `langchain-openai` *silently drops* the
-> parameter rather than erroring — so `temperature=0` would quietly stop applying and
-> every answer would be sampled. Setting the effort explicitly keeps determinism in
-> force, and it is the right call for the task anyway: grounded restatement of
-> retrieved facts gains nothing from a reasoning budget and pays for it in latency and
-> tokens. Pinned by `tests/test_provider_config.py`, which fails if upstream ever
-> changes that behaviour.
+> **Reasoning is on, and that has a real consequence.** A gpt-5 model accepts
+> `temperature` *only* when reasoning is off, and `langchain-openai` **silently drops**
+> the parameter rather than erroring. So with `LLM_REASONING_EFFORT=low` the
+> `LLM_TEMPERATURE=0` setting is not in force and answers are sampled.
+>
+> Repeatability therefore rests on two things that do not depend on the sampler: the
+> explicit answer contract in the prompt, and — decisively — the
+> [post-generation verification](docs/SAFETY.md), which re-checks every citation and
+> value against the retrieved sources and refuses to return an answer that fails.
+> That guarantee was never a temperature setting.
+>
+> The code does not pretend otherwise: `temperature` is **not sent** when reasoning is
+> on, and `GET /api/v1/health` reports `temperature: null`,
+> `temperature_applies: false` and `determinism: "prompt contract + post-generation
+> verification"`. Set `LLM_REASONING_EFFORT=none` if you would rather have temperature
+> control back.
+>
+> A second trap, also handled: reasoning tokens are billed as *output* tokens and share
+> the answer's budget, so too small a budget gets eaten by reasoning and the model
+> returns empty content — which would silently degrade every answer to the extractive
+> fallback. `LLM_REASONING_TOKEN_HEADROOM` (2500) is added on top of the answer budget
+> whenever reasoning is on, and if it still happens the log says exactly which knob to
+> turn. Both are pinned by `tests/test_provider_config.py`.
 
 ### Other entry points
 
@@ -299,7 +314,8 @@ hiding the one chunk that answered a payment question.
 
 **Platform**
 - OpenAI (`gpt-5-mini`) or any OpenAI-compatible endpoint via one env var, with
-  reasoning-model parameter handling so `temperature=0` actually applies
+  reasoning-model parameter handling: temperature is not sent when the provider would
+  ignore it, and reasoning gets its own token budget so it cannot starve the answer
 - JWT auth with multi-user session ownership; anonymous chat still allowed
 - Mock customer-profile API, exposed over HTTP as well as in-process
 - Three frontends: web chat, Streamlit, terminal CLI
@@ -456,7 +472,8 @@ Every setting is an environment variable with a working default; see
 |---|---|---|
 | `LLM_PROVIDER` | `openai` | `openai` or `offline` |
 | `LLM_MODEL` | `gpt-5-mini` | any OpenAI chat model |
-| `LLM_REASONING_EFFORT` | `none` | `none` keeps `temperature=0` applying on gpt-5 models |
+| `LLM_REASONING_EFFORT` | `low` | `none \| minimal \| low \| medium \| high \| xhigh \| max`. Anything above `none` means the provider ignores `LLM_TEMPERATURE` |
+| `LLM_REASONING_TOKEN_HEADROOM` | `2500` | Added to the answer budget when reasoning is on, so reasoning cannot consume it |
 | `LLM_BASE_URL` | — | point at any OpenAI-compatible endpoint (vLLM, Ollama, gateway) |
 | `EMBEDDING_BACKEND` | `local` | `local` (sentence-transformers) or `openai` |
 | `VECTOR_STORE` | `faiss` | `faiss` (embedded index) or `chroma` (a vector database) |
@@ -490,7 +507,7 @@ Every setting is an environment variable with a working default; see
 | 3 | Embeddings + vector search | sentence-transformers 384-dim + FAISS, plus BM25 keyword lookup |
 | 4 | Frontend | Three: web chat UI, Streamlit, terminal CLI |
 | 5 | API-based or open-source LLM | OpenAI `gpt-5-mini`, or any OpenAI-compatible endpoint via `LLM_BASE_URL` |
-| 5 | Deterministic, grounded prompts | temperature 0, 5 explicit grounding rules, numbered citable context, control-flow refusal |
+| 5 | Deterministic, grounded prompts | 5 explicit grounding rules, numbered citable context, control-flow refusal, and post-generation verification — a guarantee that holds whether or not the sampler is deterministic |
 | 6 | Store queries and responses with timestamps | `message_logs`: every turn + intent, sentiment, sources, latency, tokens |
 | 6 | User feedback mechanism | Thumbs up/down + free text in all three UIs and the API |
 | Bonus | Feedback loop for retraining/refinement | Triaged review queue + ranked knowledge-gap report |

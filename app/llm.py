@@ -38,28 +38,46 @@ def get_chat_model(temperature: float | None = None, max_tokens: int | None = No
 
     from langchain.chat_models import init_chat_model
 
+    # Answer budget. Reasoning tokens come out of the same allowance, so they get
+    # their own headroom on top - otherwise reasoning can eat the whole budget and
+    # the model returns empty content.
+    budget = max_tokens or s.llm_max_tokens
+    if s.reasoning_enabled and max_tokens is None:
+        budget = s.effective_max_tokens
+    elif s.reasoning_enabled:
+        budget = max_tokens + s.llm_reasoning_token_headroom
+
     kwargs: dict[str, Any] = {
         "model": s.chat_model,
         "model_provider": "openai",
         "base_url": s.base_url,
         "api_key": s.api_key,
-        "temperature": s.llm_temperature if temperature is None else temperature,
-        "max_tokens": max_tokens or s.llm_max_tokens,
+        "max_tokens": budget,
         "timeout": s.llm_timeout,
         "max_retries": s.llm_max_retries,
     }
+
     if s.is_reasoning_model:
-        # Without this, langchain-openai *silently discards* temperature for a gpt-5
-        # model (only 1 is permitted) and every answer becomes sampled. Setting the
-        # effort explicitly is what keeps temperature=0 in force - verified, not
-        # assumed: see tests/test_provider_config.py.
         kwargs["reasoning_effort"] = s.llm_reasoning_effort
 
+    if s.temperature_applies:
+        kwargs["temperature"] = s.llm_temperature if temperature is None else temperature
+    # else: deliberately omitted. A reasoning model permits only temperature=1, and
+    # langchain-openai *silently drops* anything else - so sending it would just be a
+    # lie in the code about what the provider honours. Repeatability comes from the
+    # answer contract and the verification pass instead.
+
     model = init_chat_model(**kwargs)
-    logger.info("chat model ready provider=%s model=%s temperature=%s effort=%s",
-                s.llm_provider, s.chat_model,
-                getattr(model, "temperature", None),
-                getattr(model, "reasoning_effort", None))
+    logger.info(
+        "chat model ready model=%s effort=%s temperature=%s max_output_tokens=%s",
+        s.chat_model, getattr(model, "reasoning_effort", None),
+        getattr(model, "temperature", None), budget,
+    )
+    if not s.temperature_applies:
+        logger.info(
+            "reasoning is on, so temperature is not in force; repeatability rests on "
+            "the answer contract and the grounding verification pass"
+        )
     return model
 
 

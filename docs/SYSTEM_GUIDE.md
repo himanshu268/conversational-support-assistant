@@ -36,6 +36,7 @@ returning it, and hands the conversation to a human when it should not be answer
 |---|---|---|
 | API | `FastAPI 0.141` | OpenAPI docs generated from the Pydantic models, so `/docs` is always accurate rather than hand-maintained. Sync endpoints run in a threadpool, which suits blocking LLM calls. |
 | Orchestration | `LangGraph 1.2` | The conversation is a state machine with real branches (answer / clarify / refuse / escalate). A graph makes routing inspectable and gives suspend-resume for the human handoff via `interrupt()`. |
+| Model | `gpt-5-mini`, reasoning `low` | Reasoning on. Note that gpt-5 honours `temperature` only when reasoning is off, so repeatability comes from the answer contract and the verification pass rather than the sampler — see [ARCHITECTURE.md](ARCHITECTURE.md#reasoning-models-change-what-determinism-means). |
 | LLM plumbing | `LangChain 1.3` | `init_chat_model` talks to any OpenAI-compatible endpoint, so a self-hosted or gateway model is one env var away. Structured output gives typed intent classification. |
 | Embeddings | `all-MiniLM-L6-v2`, local | Free, deterministic, offline, and independent of the chat provider — the retrieval layer keeps working even against an endpoint with no embeddings route. |
 | Vector store | `FAISS` (default) or `Chroma` | See [§6](#6-the-vector-store--is-it-connected). Both behind one adapter; identical results. |

@@ -211,11 +211,32 @@ hybrid score it must not touch is left alone.
 `LLM_BASE_URL` points the same code path at any other OpenAI-compatible endpoint —
 a self-hosted vLLM, Ollama, a gateway — without a code change.
 
-One provider-specific wrinkle worth knowing about: gpt-5 models accept only
-`temperature=1` unless reasoning is explicitly switched off, and `langchain-openai`
-*drops* the parameter rather than erroring. `LLM_REASONING_EFFORT=none` keeps
-`temperature=0` in force. `config.is_reasoning_model` decides when to send it, so a
-non-reasoning model never receives an unknown parameter.
+### Reasoning models change what determinism means
+
+The default model is a reasoning model with reasoning **on**
+(`LLM_REASONING_EFFORT=low`), and that has two consequences the code handles
+explicitly, because both fail silently otherwise.
+
+**Temperature stops applying.** A gpt-5 model accepts `temperature` only when
+reasoning is off, and `langchain-openai` *drops* any other value instead of raising.
+So `temperature` is not sent at all when reasoning is enabled — sending it would be a
+lie in the code about what the provider honours — and `health` reports
+`temperature: null`, `temperature_applies: false`.
+
+Repeatability therefore rests on the answer contract in the prompt and on the
+post-generation verification pass, which re-checks every citation and value against
+the retrieved sources. That was always the real guarantee; temperature was a
+convenience on top of it.
+
+**Reasoning tokens share the answer's budget.** They are billed as output tokens and
+count against `max_completion_tokens`, so a 700-token budget can be consumed entirely
+by reasoning, returning empty content — which would silently degrade every answer to
+the extractive fallback. `llm_reasoning_token_headroom` (2500) is added on top of the
+answer budget whenever reasoning is on, and if it still happens `_llm_text` logs the
+spent token count and names the setting to change.
+
+`config.is_reasoning_model` decides when any of this applies, so a non-reasoning model
+never receives an unknown parameter and keeps its `temperature=0`.
 
 Embeddings are deliberately decoupled: local `sentence-transformers` by default, so
 the retrieval layer does not change when the chat provider does — including when the

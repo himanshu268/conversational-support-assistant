@@ -117,7 +117,11 @@ usually true.
 
 ### Determinism
 
-- `temperature = 0.0` everywhere that matters.
+- `temperature = 0.0` **where the provider honours it.** The default model is a
+  reasoning model with reasoning on, and gpt-5 accepts temperature only when reasoning
+  is off — so the sampler is not pinned. This is why the verification pass in §0 is
+  load-bearing rather than a nicety: it is what makes answers dependable when they are
+  not bit-identical. `LLM_REASONING_EFFORT=none` restores temperature control.
 - The answer contract fixes length (40–120 words, max 5 bullets), forbids preamble
   and emoji, and allows a trailing question **only** when something is genuinely
   still needed from the customer. Without that last clause every answer ends in

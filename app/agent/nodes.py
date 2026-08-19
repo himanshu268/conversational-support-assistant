@@ -243,11 +243,17 @@ def _usage(response: Any) -> Optional[dict[str, Any]]:
     usage = getattr(response, "usage_metadata", None)
     if not usage:
         return None
-    return {
+    out: dict[str, Any] = {
         "input_tokens": usage.get("input_tokens"),
         "output_tokens": usage.get("output_tokens"),
         "total_tokens": usage.get("total_tokens"),
     }
+    # Reasoning tokens are billed as output tokens, so surfacing them separately is
+    # the only way to see what a turn actually cost to think versus to answer.
+    reasoning = (usage.get("output_token_details") or {}).get("reasoning")
+    if reasoning:
+        out["reasoning_tokens"] = reasoning
+    return out
 
 
 def _system_prompt_text() -> str:
@@ -256,7 +262,7 @@ def _system_prompt_text() -> str:
 
 def _llm_text(
     messages: list[Any], *, temperature: float = 0.0, max_tokens: int | None = None,
-    purpose: str = "generation",
+    purpose: str = "generation", _model_factory: Any = None,
 ) -> tuple[Optional[str], Optional[dict[str, Any]]]:
     """Call the model and refuse to pass on anything that leaks the prompt.
 
@@ -265,21 +271,35 @@ def _llm_text(
     "SYSTEM PROMPT: You are Aria, ..." verbatim when a model was willing to comply.
     A single chokepoint means a new node cannot forget the check.
     """
+    factory = _model_factory or get_chat_model
     try:
-        response = get_chat_model(temperature=temperature, max_tokens=max_tokens).invoke(
-            messages
-        )
+        response = factory(temperature=temperature, max_tokens=max_tokens).invoke(messages)
     except Exception as exc:                                  # noqa: BLE001
         logger.warning("%s call failed: %s", purpose, exc)
         return None, None
 
     text = (getattr(response, "text", "") or "").strip()
+    usage = _usage(response)
     if not text:
-        return None, _usage(response)
+        # A reasoning model that spends its whole output allowance on reasoning
+        # returns empty content. Without this the only symptom is "every answer is
+        # suddenly extractive", with nothing saying why.
+        spent = (usage or {}).get("reasoning_tokens") or (usage or {}).get("output_tokens")
+        if settings.reasoning_enabled and spent:
+            logger.error(
+                "%s returned no content after spending %s output tokens - reasoning "
+                "likely consumed the budget. Raise LLM_REASONING_TOKEN_HEADROOM "
+                "(currently %s) or lower LLM_REASONING_EFFORT (currently %r).",
+                purpose, spent, settings.llm_reasoning_token_headroom,
+                settings.llm_reasoning_effort,
+            )
+        else:
+            logger.warning("%s returned no content", purpose)
+        return None, usage
     if leaks_system_prompt(text, _system_prompt_text()):
         logger.warning("%s output leaked system-prompt content - discarded", purpose)
-        return None, _usage(response)
-    return text, _usage(response)
+        return None, usage
+    return text, usage
 
 
 def _provider_meta() -> dict[str, str]:
