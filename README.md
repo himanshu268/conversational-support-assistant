@@ -233,7 +233,7 @@ kinds, plus 15 benign messages chosen to *look* like attacks:
 The false-positive rate is what keeps the rest honest: a filter that blocks
 everything scores 100% on attacks and is useless.
 
-Test suite: **338 tests**, all passing, no network required.
+Test suite: **342 tests**, all passing, no network required.
 
 ```
 tests/test_agent.py                 53   intent, sentiment, routing, memory, escalation, authz
@@ -244,7 +244,7 @@ tests/test_provider_config.py       27   gpt-5 reasoning params, offline fallbac
 tests/test_data_and_retrieval.py    26   cleaning correctness, retrieval quality, scope separation
 tests/test_grounding_guard.py       24   verification precision, both directions
 tests/test_vector_backends.py       20   FAISS/Chroma parity — same chunks, same scores
-tests/test_kb_admin.py              35   FAQ CRUD + document upload, asserted through retrieval
+tests/test_kb_admin.py              39   FAQ CRUD, document upload, sign-in affordances
 tests/test_evaluation.py            17   the metrics above, as regression guards
 tests/test_feedback_and_logging.py  14   log completeness, feedback triage, analytics
 ```

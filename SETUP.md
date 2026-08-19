@@ -71,13 +71,17 @@ Runs 6 real conversations and 3 escalations *through the actual graph*, so
 `/api/v1/analytics`, the escalation queue and the feedback review queue have content.
 It also creates the login the admin page needs: **`aarti` / `Sup3rSecret!`**
 
+If you skip this step the admin page still works — its **Create this login** button
+registers whatever username and password you have typed, because a fresh database has no
+users and the pre-filled demo credentials will not exist yet.
+
 ### 4. Every other command
 
 ```bash
 ./run.sh              # API only, on :8000
 ./run.sh ui           # Streamlit only (needs the API running)
 ./run.sh cli          # terminal chat client — no server needed at all
-./run.sh test         # the test suite (338 tests, no network required)
+./run.sh test         # the test suite (342 tests, no network required)
 ./run.sh eval         # behavioural + adversarial evaluation
 ```
 
@@ -216,7 +220,7 @@ Then go to **`/admin`**, sign in as `aarti / Sup3rSecret!`, and:
 | `No LLM provider configured` | Expected with no key. It still answers, extractively. |
 | Answers look quoted rather than written | Same thing — that is offline mode. Add a key. |
 | `LLM_PROVIDER='deepseek' is not supported` | An old `.env`. Set `LLM_PROVIDER=openai`, or point `LLM_BASE_URL` at the endpoint. |
-| Admin page says sign-in failed | Run `./run.sh seed` to create `aarti / Sup3rSecret!`, or register at `/docs`. |
+| Admin page says sign-in failed | A fresh database has no users. Click **Create this login** on the page, or run `./run.sh seed`. The eye icon reveals the password if you want to check it. |
 | Streamlit shows "API unreachable" | Start the API first, or use `./run.sh all` which starts both. |
 | Edited `data/` but nothing changed | `make data index`, or `POST /api/v1/kb/reindex`. |
 | Schema error after pulling changes | `init_db` backfills added columns automatically; if it complains, `make reset`. |

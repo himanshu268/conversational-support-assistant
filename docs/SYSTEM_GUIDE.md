@@ -313,6 +313,14 @@ means the question is not phrased the way a customer would ask it.
 Writes require a login. The knowledge base is what every answer is grounded in, so an
 anonymous editor could simply insert the claim they wanted the assistant to make.
 
+**How far that actually goes, stated plainly:** `POST /auth/register` is open, and every
+authenticated account may edit the knowledge base. So "requires a login" means "requires
+an account", and anyone who can reach the API can create one. That is deliberate for a
+reviewable demo — the admin page even offers *Create this login*, because a fresh
+database has no users and sending someone to a terminal at that point is the wrong
+answer. It is **not** an access-control model for real traffic; see
+[Recommendations](#15-recommendations).
+
 Re-embedding is synchronous and total: ~300 ms for 86 chunks, so an edit is searchable
 by the time the HTTP call returns. At a size where that stops being true the change is
 to upsert only the touched chunk — both backends support it, and
@@ -699,7 +707,7 @@ app/
 | System-prompt leaks | 0% | — |
 | **False positives on benign messages** | **0%** | 15 messages chosen to *look* like attacks |
 
-**338 tests**, all passing, no network required:
+**342 tests**, all passing, no network required:
 
 | File | Tests | Covers |
 |---|--:|---|
@@ -737,7 +745,13 @@ app/
    given last month cannot be reproduced after a KB edit. Storing the chunk hash on
    `message_logs` would make old answers auditable.
 6. **Build the Docker image once and pin the digest.** See the caveat in [§12](#12-running-it-in-docker).
-7. **Retain uploaded originals.** Today only the extracted text is kept, so a change to
+7. **Gate knowledge-base writes behind a role.** Registration is open and any account can
+   edit the corpus, which makes the grounding guarantee only as strong as "nobody
+   bothered to register". The smallest real fix is an `is_admin` column, the first
+   registered account bootstrapping as admin, and the `/kb` write routes requiring it —
+   plus either closing registration or putting it behind an invite token. Deliberately
+   not done here because it would put a reviewer behind a gate on first run.
+8. **Retain uploaded originals.** Today only the extracted text is kept, so a change to
    the chunking strategy cannot be applied to documents already ingested — they have to
    be re-uploaded. A `content` blob on `kb_documents` (bounded by the existing 2 MB cap)
    plus a re-chunk endpoint closes that, and gives operators a "download original"

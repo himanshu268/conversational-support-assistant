@@ -477,3 +477,68 @@ def test_supported_formats_extract_text(filename, blob, needle):
     text = extract_text(filename, blob)
     assert needle in text
     assert "<script" not in text and "bad()" not in text
+
+
+# ────────────────────────────── the sign-in affordances ──────────────────────────────
+
+def test_the_password_field_has_a_reveal_toggle(client):
+    """Typing a password blind into a demo you are evaluating is needless friction."""
+    page = client.get("/admin").text
+    assert 'id="pwToggle"' in page
+    assert 'aria-label="Show password"' in page
+    assert 'aria-pressed="false"' in page, "the toggle must expose its state, not just act"
+    # The input reserves room for the button so revealed text cannot run underneath it.
+    assert "padding-right:44px" in page
+
+
+def test_the_page_offers_a_way_out_when_no_user_exists(client):
+    """A fresh database has no users, so the pre-filled demo login fails. Sending
+    someone to a terminal at that point is the wrong answer."""
+    page = client.get("/admin").text
+    assert 'id="registerBtn"' in page
+    assert "Create this login" in page
+    assert "fresh database has no users" in page
+
+
+def test_registering_from_the_page_returns_a_usable_token(client):
+    """What the Create this login button does, end to end."""
+    import uuid
+
+    name = f"fresh_{uuid.uuid4().hex[:8]}"
+    created = client.post(f"{PREFIX}/auth/register", json={
+        "username": name, "email": f"{name}@example.com",
+        "password": "Sup3rSecret!", "customer_id": "CUST-10001",
+    })
+    assert created.status_code == 201
+    headers = {"Authorization": f"Bearer {created.json()['access_token']}"}
+
+    # The token must actually permit a knowledge-base write.
+    body = client.post(f"{PREFIX}/kb/faqs", headers=headers, json={
+        "question": "Can a freshly registered operator edit the knowledge base?",
+        "answer": "Yes — any authenticated account may edit it in this build.",
+        "category": "account_security",
+    })
+    assert body.status_code == 201
+    client.delete(f"{PREFIX}/kb/faqs/{body.json()['entry']['id']}", headers=headers)
+
+
+def test_a_wrong_password_is_distinguishable_from_a_missing_user(client):
+    """Both are 401 from the API, so the page tells them apart by attempting a
+    register: 409 means the account exists and the password is what is wrong."""
+    import uuid
+
+    name = f"exists_{uuid.uuid4().hex[:8]}"
+    client.post(f"{PREFIX}/auth/register", json={
+        "username": name, "email": f"{name}@example.com", "password": "Sup3rSecret!"})
+
+    assert client.post(f"{PREFIX}/auth/login", json={
+        "username": name, "password": "wrong-password"}).status_code == 401
+    # Re-registering an existing username conflicts — that is the signal.
+    assert client.post(f"{PREFIX}/auth/register", json={
+        "username": name, "email": f"{name}@example.com",
+        "password": "Sup3rSecret!"}).status_code == 409
+    # A username that does not exist registers cleanly instead.
+    other = f"absent_{uuid.uuid4().hex[:8]}"
+    assert client.post(f"{PREFIX}/auth/register", json={
+        "username": other, "email": f"{other}@example.com",
+        "password": "Sup3rSecret!"}).status_code == 201
