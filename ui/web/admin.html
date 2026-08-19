@@ -466,14 +466,81 @@ function reportWrite(what, r, isRetirement = false){
         : `<br>Nothing else in the index answers that question now.`;
       if(survived.still_answered) good = false;
     }else if(survived.still_answered){
-      // The edit applied; the point is that it does not silence a duplicate.
-      msg += `<br><strong>Note:</strong> other indexed content also answers this question,
-        and your edit does not change it:<ul class="chunklist">${list}</ul>
-        The assistant prefers the most recently updated source, so your version wins — but
-        it will mention the discrepancy. Edit these too if they should agree.`;
+      // The edit applied. What it cannot do is change what a *different* document says,
+      // and for some phrasings this entry does not even reach the top-k — so the old
+      // figure still gets quoted. One button removes it.
+      const ids = (survived.by || []).map(b => b.chunk_id);
+      pendingSupersede = {keep: r.entry?.chunk_id || "", retire: ids,
+                          question: survived.question || ""};
+      msg += `<br><strong>These also answer it, and still state the old version:</strong>
+        <ul class="chunklist">${list}</ul>
+        <button type="button" class="ghost" onclick="applySupersede()"
+          style="margin-top:6px">Retire these so only your version is used</button>`;
+      good = false;
     }
   }
+
+  // A second, different check: chunks that state a competing figure but answer a
+  // different question, so no paraphrase retrieves them next to this entry.
+  if(r.competing_figures?.length){
+    const list = r.competing_figures.map(f =>
+      `<li><code>${escapeHtml(f.chunk_id)}</code> says
+        <strong>${f.figures.map(escapeHtml).join(", ")}</strong>
+        — ${escapeHtml(f.citation)}
+        <span style="opacity:.7">${f.last_updated ? "(updated " + escapeHtml(f.last_updated) + ")" : ""}</span></li>`
+    ).join("");
+    msg += `<br><strong>Elsewhere in the corpus, a different number for the same
+      thing:</strong><ul class="chunklist">${list}</ul>
+      Retrieval cannot surface these — they answer other questions — so they are found by
+      scanning for the figure itself. <em>Review before retiring:</em> a chunk here may
+      hold unrelated content worth keeping, in which case edit its text instead.`;
+    good = false;
+  }
   flash(msg, good);
+}
+
+// Set by reportWrite when an edit leaves a stale duplicate behind; consumed by the button.
+let pendingSupersede = null;
+
+async function applySupersede(){
+  if(!pendingSupersede || !pendingSupersede.keep) return;
+  const {keep, retire, question} = pendingSupersede;
+  pendingSupersede = null;
+  try{
+    const r = await api("/kb/faqs/supersede", {method: "POST",
+      body: JSON.stringify({keep, retire, verify_question: question})});
+
+    let msg = `Retired <code>${r.retired.map(escapeHtml).join("</code>, <code>")}</code>.
+      Only <code>${escapeHtml(r.keep)}</code> answers this now.
+      Re-embedded in <code>${r.reindexed_ms} ms</code>, <code>${r.indexed_chunks}</code> chunks.`;
+    let good = true;
+
+    if(r.still_reachable?.length){
+      good = false;
+      msg += `<br><strong>Warning:</strong> still retrievable —
+        <code>${r.still_reachable.map(escapeHtml).join("</code>, <code>")}</code>.`;
+    }
+    if(r.coverage_gaps?.length){
+      good = false;
+      msg += `<br><strong>This removed an answer nothing replaces.</strong> These now
+        retrieve nothing above the grounding threshold, so the assistant will refuse them:
+        <ul class="chunklist">${r.coverage_gaps.map(q => `<li>${escapeHtml(q)}</li>`).join("")}</ul>
+        Un-retire and edit those entries' text instead of retiring them.`;
+    }
+    // Honest about its own limits: this proves the questions it actually ran, not every
+    // phrasing a customer might use.
+    const probed = (r.probes || []).map(p =>
+      `<li>${escapeHtml(p.question)} → ${p.keep_in_top_k
+          ? `<code>${escapeHtml(r.keep)}</code> at ${p.keep_score}`
+          : `answered by <code>${escapeHtml((p.answered_by || [])[0] || "nothing")}</code>`}</li>`
+    ).join("");
+    if(probed) msg += `<br>Checked: <ul class="chunklist">${probed}</ul>`;
+
+    flash(msg, good);
+    await Promise.all([loadEntries(), loadOverview()]);
+  }catch(e){
+    flash(`Could not retire those: ${escapeHtml(e.message)}`, false);
+  }
 }
 
 // ── writes ───────────────────────────────────────────────────────────────────

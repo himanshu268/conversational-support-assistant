@@ -117,12 +117,41 @@ def _db_chunks() -> tuple[dict[str, KBChunk], set[str]]:
     return active, disabled
 
 
+def _keep_original_identity(edit: KBChunk, original: KBChunk) -> KBChunk:
+    """Editing a chunk changes what it says, not what it is.
+
+    Every runtime edit is stored as a question and an answer, because that is the shape
+    the admin form has. For a FAQ that is exactly right — `_db_chunks` reproduces the
+    citation the cleaner would have written, character for character. For a policy
+    section it is wrong twice over: the citation became "FAQ POL-RETURNS-S02 - Return
+    window" instead of "Return & Refund Policy v4.2, section 1: Return window", and the
+    body was rewrapped into `Q:/A:` form. So correcting the return window in the policy
+    document made the assistant cite a policy section as though it were a FAQ.
+
+    The fix is to let the edit supply the text and keep everything the original chunk
+    said about its own provenance. `updated` still comes from the edit — that is the one
+    piece of metadata the edit genuinely changes, and the answer's recency rule needs it.
+    """
+    if original.doc_type == "faq":
+        return edit
+    # The first line of an authored policy chunk is its "Document (vX) - Section" header.
+    header = original.text.split("\n", 1)[0]
+    body = edit.text.split("\nA: ", 1)[-1]
+    return KBChunk(
+        chunk_id=original.chunk_id, doc_id=original.doc_id, doc_type=original.doc_type,
+        title=original.title, category=edit.category,
+        category_label=edit.category_label, citation=original.citation,
+        text=f"{header}\n{body}", tags=edit.tags or list(original.tags),
+        last_updated=edit.last_updated,
+    )
+
+
 @lru_cache(maxsize=1)
 def load_chunks() -> list[KBChunk]:
     """The corpus that actually gets embedded: authored files + runtime edits.
 
     Merge rules, in one place so retrieval and the admin UI cannot disagree:
-      * a DB row with a file chunk's id  -> replaces it
+      * a DB row with a file chunk's id  -> replaces it, keeping its doc_type/citation
       * a DB row with a new id           -> is added
       * a DB row marked disabled         -> removes that chunk from the index
     """
@@ -135,7 +164,7 @@ def load_chunks() -> list[KBChunk]:
         if chunk.chunk_id in disabled:
             continue
         if chunk.chunk_id in overrides:
-            merged.append(overrides.pop(chunk.chunk_id))
+            merged.append(_keep_original_identity(overrides.pop(chunk.chunk_id), chunk))
             replaced += 1
         else:
             merged.append(chunk)

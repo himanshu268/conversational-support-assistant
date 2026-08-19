@@ -29,6 +29,8 @@ from app.schemas import (
     KBDocumentOut,
     KBFileEntry,
     KBOverview,
+    SupersedeRequest,
+    SupersedeResponse,
 )
 from app.config import get_settings
 from app.services import kb_admin
@@ -91,6 +93,16 @@ def _write_response(
         # exactly this, so name the other sources rather than letting them find out in
         # a demo.
         survivors = _others_answering(check_question, entry.chunk_id)
+
+    # Retrieval finds chunks that answer the same *question*. It does not find a chunk
+    # that states the same *fact* in another context: the membership terms promise Plus
+    # members a 45-day return window, and neither the FAQ's question nor its new answer
+    # retrieves that at any usable rank. A lexical figure scan does find it.
+    competing = None
+    if entry is not None:
+        hits = kb_admin.competing_figures(entry.question, entry.answer, entry.chunk_id)
+        competing = hits or None
+
     return FAQWriteResponse(
         entry=FAQOut.model_validate(entry) if entry is not None else None,
         deleted_chunk_id=deleted_chunk_id,
@@ -99,6 +111,7 @@ def _write_response(
         retrieval_check=(_retrieval_check(check_question)
                          if check_question and not retired_chunk_id else None),
         still_answered_by=survivors,
+        competing_figures=competing,
     )
 
 
@@ -279,6 +292,68 @@ def disable_file_entry(
                             f"No authored chunk {chunk_id}")
     return _write_response(entry, check_question=entry.question,
                            retired_chunk_id=chunk_id)
+
+
+@router.post("/faqs/supersede", response_model=SupersedeResponse)
+def supersede_chunks(
+    body: SupersedeRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> SupersedeResponse:
+    """Retire the chunks an edited entry replaces, so only the new figure is retrievable.
+
+    Editing one entry cannot change what another document says. This is the operation
+    that finishes the job, and it reports back whether the stale text is genuinely
+    unreachable afterwards rather than asking anyone to take that on trust.
+    """
+    try:
+        result = kb_admin.supersede(
+            db, keep=body.keep, retire=body.retire, author_id=user.id,
+        )
+    except kb_admin.KBEntryNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No chunk {body.keep}")
+
+    from app.rag.retriever import get_retriever
+
+    retriever = get_retriever()
+    k = settings.retrieval_top_k
+    probes = [p for p in ([body.verify_question] + result["questions_retired"]) if p]
+
+    # Retiring a chunk can remove coverage the kept entry does not replace: FAQ-009 says
+    # "5 days", but for "how long do I have to return an item?" it ranks below the top-k
+    # that generation actually sees, so retiring the policy section turned a wrong answer
+    # into no answer. Every question the retired chunks used to answer is re-run through
+    # the real top-k, and any that no longer reach the kept entry are reported as holes.
+    holes, checked = [], []
+    for probe in probes:
+        top = retriever.retrieve(probe, top_k=k)
+        ids = [r.chunk_id for r in top]
+        hit = next((r for r in top if r.chunk_id == body.keep), None)
+        row = {
+            "question": probe,
+            "keep_in_top_k": hit is not None,
+            "keep_score": round(hit.score, 3) if hit else None,
+            "answered_by": ids[:3],
+            "stale_still_reachable": [c for c in result["retired"] if c in ids],
+        }
+        checked.append(row)
+        if hit is None and not any(
+            r.score >= settings.relevance_threshold for r in top
+        ):
+            holes.append(probe)
+
+    return SupersedeResponse(
+        keep=result["keep"],
+        retired=result["retired"],
+        not_found=result["not_found"],
+        indexed_chunks=((result["index"] or {}).get("index") or {}).get("chunks"),
+        reindexed_ms=(result["index"] or {}).get("reindexed_ms"),
+        still_reachable=sorted({
+            c for row in checked for c in row["stale_still_reachable"]
+        }),
+        probes=checked,
+        coverage_gaps=holes,
+    )
 
 
 @router.delete("/faqs/{entry_id}", response_model=FAQWriteResponse)

@@ -298,6 +298,60 @@ class FAQWriteResponse(BaseModel):
             "chunk removes that chunk, not a fact repeated in another one."
         ),
     )
+    competing_figures: Optional[list[dict[str, Any]]] = Field(
+        default=None,
+        description=(
+            "other chunks stating a DIFFERENT number in the same unit about the same "
+            "topic - found lexically, because retrieval cannot: the membership terms "
+            "promise a 45-day return window and no paraphrase of the FAQ retrieves them. "
+            "Review these; do not retire them blind, since a chunk may hold unrelated "
+            "content worth keeping."
+        ),
+    )
+
+
+class SupersedeRequest(BaseModel):
+    """Promote one chunk to be the only answer, by retiring the ones it replaces."""
+
+    keep: str = Field(description="the chunk_id whose text is now correct")
+    retire: list[str] = Field(
+        default_factory=list,
+        description=(
+            "chunk_ids that state the superseded version of the same fact. `keep` is "
+            "ignored if listed, so this cannot retire the answer it is promoting."
+        ),
+    )
+    verify_question: Optional[str] = Field(
+        default=None,
+        description="question to re-run afterwards to prove the stale text is unreachable",
+    )
+
+
+class SupersedeResponse(BaseModel):
+    keep: str
+    retired: list[str]
+    not_found: list[str] = Field(default_factory=list)
+    indexed_chunks: Optional[int] = None
+    reindexed_ms: Optional[int] = None
+    still_reachable: list[str] = Field(
+        default_factory=list,
+        description="retired chunks that a probe query can STILL reach - must be empty",
+    )
+    probes: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description=(
+            "one row per question the retired chunks used to answer, re-run through the "
+            "real retrieval top-k: whether the kept entry now wins it, and at what score"
+        ),
+    )
+    coverage_gaps: list[str] = Field(
+        default_factory=list,
+        description=(
+            "questions that now retrieve NOTHING above the grounding threshold - "
+            "retiring removed an answer the kept entry does not replace. Fix by editing "
+            "the retired chunk's text instead of retiring it."
+        ),
+    )
 
 
 class KBFileEntry(BaseModel):

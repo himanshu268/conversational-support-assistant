@@ -94,7 +94,7 @@ Wait for:
 |---|---|
 | http://127.0.0.1:8000 | **The chat UI.** Sample prompts down the right-hand side |
 | http://127.0.0.1:8000/admin | **Knowledge-base editor** — add/edit FAQs, upload documents |
-| http://127.0.0.1:8000/docs | Interactive OpenAPI docs for all 35 endpoints |
+| http://127.0.0.1:8000/docs | Interactive OpenAPI docs for all 36 endpoints |
 | http://127.0.0.1:8000/api/v1/health | Config, vector store, index and row counts |
 | http://127.0.0.1:8501 | Streamlit analyst view — the same chat plus live analytics |
 
@@ -120,7 +120,7 @@ users and the pre-filled demo credentials will not exist yet.
 ./run.sh              # API only, on :8000
 ./run.sh ui           # Streamlit only (needs the API running)
 ./run.sh cli          # terminal chat client — no server needed at all
-./run.sh test         # the test suite (356 tests, no network required)
+./run.sh test         # the test suite (371 tests, no network required)
 ./run.sh eval         # behavioural + adversarial evaluation
 ```
 
@@ -267,9 +267,15 @@ Then go to **`/admin`**, sign in as `aarti / Sup3rSecret!`, and:
 1. Open **"Show what is stored"** to read every indexed question *and its answer*.
 2. **Add a FAQ** — it re-embeds in ~300 ms and reports the retrieval score proving it is
    live. Ask about it in the chat.
-3. **Upload a document** that contradicts an existing FAQ — the assistant will report the
-   conflict, cite both sources, and offer a human rather than picking one. That is the
-   grounding rules working, and it is the single best thing to demo.
+3. **Edit the return-policy FAQ** to a different window. The write reports which *other*
+   chunks still state the old figure — editing one entry cannot change what another
+   document says — and offers one button to retire them. Take it, then ask
+   *"give me all the return policy data"*: only your number comes back. That whole loop
+   is the single best thing to demo.
+4. **Upload a document** stating a policy the FAQs do not cover, and ask about it. If two
+   sources with the *same* date disagree, the assistant says the knowledge base is
+   inconsistent and offers a human rather than picking one — recency can't break that tie,
+   so it doesn't pretend to.
 
 ---
 

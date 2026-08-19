@@ -34,6 +34,18 @@ def cleanup(client, admin):
         client.delete(f"{PREFIX}/kb/faqs/{entry_id}", headers=admin)
 
 
+@pytest.fixture
+def unretire(client, admin):
+    """Bring back chunks a test retired. The database is session-scoped, so a marker row
+    left behind blocks the next test that tries to override the same chunk_id."""
+    chunk_ids: list[str] = []
+    yield chunk_ids
+    for chunk_id in chunk_ids:
+        for entry in client.get(f"{PREFIX}/kb/faqs").json():
+            if entry["chunk_id"] == chunk_id:
+                client.delete(f"{PREFIX}/kb/faqs/{entry['id']}", headers=admin)
+
+
 def _search(client, query: str) -> dict:
     return client.get(f"{PREFIX}/kb/search",
                       params={"q": query, "top_k": 3}).json()
@@ -775,10 +787,10 @@ def test_the_prompt_has_a_rule_for_two_sources_disagreeing(client):
     from app.agent.prompts import build_system_prompt
 
     prompt = build_system_prompt("ShopSphere", "Aria")
-    assert "prefer the one with the later" in prompt
+    assert "the later `updated`" in prompt
     assert "updated" in prompt
-    # And it must forbid the specific wrong move that was observed.
-    assert "never call a source" in prompt.lower()
+    # The date decides it, and nothing about how official a source sounds does.
+    assert "sounds more official" in prompt.lower()
 
 
 def test_editing_a_faq_reports_the_duplicate_it_does_not_silence(client, admin, cleanup):
@@ -822,3 +834,231 @@ def test_the_edited_answer_is_the_one_retrieved(client, admin, cleanup):
     policy = next(r for r in retriever.retrieve("return window", top_k=6)
                   if r.chunk_id.startswith("POL-RETURNS"))
     assert hit.last_updated > policy.last_updated
+
+
+# ─────────── superseding: an edit cannot fix what another document says ───────────
+
+def test_editing_one_entry_cannot_change_what_another_document_says(client, admin, cleanup):
+    """The premise behind supersede, asserted so it cannot quietly stop being true."""
+    override = client.post(f"{PREFIX}/kb/faqs", headers=admin, json={
+        "question": "What is your return policy?",
+        "answer": "Most items can be returned within 5 days of delivery.",
+        "category": "returns_refunds", "chunk_id": "FAQ-009",
+    }).json()
+    cleanup.append(override["entry"]["id"])
+
+    from app.rag.store import load_chunks
+
+    policy = next(c for c in load_chunks() if c.chunk_id == "POL-RETURNS-S02")
+    assert "30 calendar days" in policy.text, "the stale figure is still retrievable"
+
+
+def test_supersede_retires_the_stale_chunk_and_proves_it(client, admin, unretire):
+    unretire.append("POL-RETURNS-S02")
+    r = client.post(f"{PREFIX}/kb/faqs/supersede", headers=admin, json={
+        "keep": "FAQ-009", "retire": ["POL-RETURNS-S02"],
+        "verify_question": "what is your return policy?",
+    })
+    assert r.status_code == 200
+    d = r.json()
+    assert d["retired"] == ["POL-RETURNS-S02"]
+    assert d["still_reachable"] == [], "a retired chunk must not be retrievable"
+    assert d["indexed_chunks"] and d["reindexed_ms"] is not None
+
+    from app.rag.store import load_chunks
+
+    assert not any(c.chunk_id == "POL-RETURNS-S02" for c in load_chunks())
+
+
+def test_supersede_refuses_to_retire_the_entry_it_is_promoting(client, admin, unretire):
+    """A caller that passes `keep` in `retire` would otherwise delete its own answer."""
+    unretire.append("POL-RETURNS-S02")
+    d = client.post(f"{PREFIX}/kb/faqs/supersede", headers=admin, json={
+        "keep": "FAQ-009", "retire": ["FAQ-009", "POL-RETURNS-S02"],
+    }).json()
+    assert "FAQ-009" not in d["retired"]
+    assert d["retired"] == ["POL-RETURNS-S02"]
+
+    from app.rag.store import load_chunks
+
+    assert any(c.chunk_id == "FAQ-009" for c in load_chunks())
+
+
+def test_supersede_reports_what_it_actually_checked(client, admin, unretire):
+    """The probe rows are the evidence; a bare success claim would be worth nothing."""
+    unretire.append("POL-RETURNS-S02")
+    d = client.post(f"{PREFIX}/kb/faqs/supersede", headers=admin, json={
+        "keep": "FAQ-009", "retire": ["POL-RETURNS-S02"],
+        "verify_question": "how long do I have to return an item?",
+    }).json()
+    probed = {p["question"] for p in d["probes"]}
+    assert "how long do I have to return an item?" in probed
+    # The retired chunk's own question is probed too, not only the one supplied.
+    assert len(d["probes"]) >= 2
+    for row in d["probes"]:
+        assert set(row) >= {"question", "keep_in_top_k", "answered_by"}
+
+
+def test_supersede_404s_on_an_unknown_keep(client, admin):
+    r = client.post(f"{PREFIX}/kb/faqs/supersede", headers=admin, json={
+        "keep": "NO-SUCH-CHUNK", "retire": ["POL-RETURNS-S02"],
+    })
+    assert r.status_code == 404
+
+
+def test_supersede_requires_auth(client):
+    r = client.post(f"{PREFIX}/kb/faqs/supersede", json={
+        "keep": "FAQ-009", "retire": ["POL-RETURNS-S02"],
+    })
+    assert r.status_code in (401, 403)
+
+
+def test_supersede_records_why_the_chunk_was_retired(client, admin, unretire):
+    unretire.append("POL-RETURNS-S02")
+    client.post(f"{PREFIX}/kb/faqs/supersede", headers=admin, json={
+        "keep": "FAQ-009", "retire": ["POL-RETURNS-S02"],
+    })
+    row = next(e for e in client.get(f"{PREFIX}/kb/faqs").json()
+               if e["chunk_id"] == "POL-RETURNS-S02")
+    assert row["status"] == "disabled"
+    assert "superseded by FAQ-009" in (row.get("note") or "")
+
+
+def test_editing_a_policy_section_keeps_it_a_policy_section(client, admin, cleanup):
+    """Overriding POL-RETURNS-S02 used to relabel it "FAQ POL-RETURNS-S02 - ...", so a
+    corrected policy section was cited to the customer as though it were a FAQ."""
+    r = client.post(f"{PREFIX}/kb/faqs", headers=admin, json={
+        "question": "Return window",
+        "answer": "Most products may be returned within 5 days of the delivery timestamp.",
+        "category": "returns_refunds", "chunk_id": "POL-RETURNS-S02",
+    }).json()
+    cleanup.append(r["entry"]["id"])
+
+    from app.rag.store import load_chunks
+
+    chunk = next(c for c in load_chunks() if c.chunk_id == "POL-RETURNS-S02")
+    assert chunk.doc_type == "policy"
+    assert chunk.citation == "Return & Refund Policy v4.2, section 1: Return window"
+    assert not chunk.citation.startswith("FAQ ")
+    assert "5 days" in chunk.text
+    assert not chunk.text.startswith("Q: "), "policy prose must not be rewrapped as Q/A"
+    # The header line survives; only the body is replaced.
+    assert chunk.text.startswith("Return & Refund Policy (v4.2) - Return window")
+    # And the edit date is the one thing it does take from the edit.
+    assert chunk.last_updated
+
+
+def test_editing_a_faq_is_unchanged_by_that_fix(client, admin, cleanup):
+    """A FAQ override already reproduced the cleaner's citation exactly, so inheriting
+    metadata must be a no-op there."""
+    from app.rag.store import read_file_chunks
+
+    authored = next(c for c in read_file_chunks() if c.chunk_id == "FAQ-009")
+    r = client.post(f"{PREFIX}/kb/faqs", headers=admin, json={
+        "question": authored.title,
+        "answer": "Most items can be returned within 5 days of delivery.",
+        "category": "returns_refunds", "chunk_id": "FAQ-009",
+    }).json()
+    cleanup.append(r["entry"]["id"])
+
+    from app.rag.store import load_chunks
+
+    chunk = next(c for c in load_chunks() if c.chunk_id == "FAQ-009")
+    assert chunk.doc_type == "faq"
+    assert chunk.citation == authored.citation
+    assert chunk.text.startswith("Q: ")
+
+
+def test_the_prompt_forbids_mentioning_the_superseded_figure(client):
+    from app.agent.prompts import build_system_prompt
+
+    prompt = build_system_prompt("ShopSphere", "Aria").lower()
+    assert "do not mention it" in prompt
+    assert "earlier version" in prompt          # named as a phrase to avoid
+    # And it must still refuse to invent a winner when recency cannot decide.
+    assert "same" in prompt and "unresolvable" in prompt
+
+
+# ── the figure scan: retrieval cannot find a fact stated in another context ──
+
+def test_the_figure_scan_finds_what_retrieval_cannot(client):
+    """The membership terms promise Plus members a 45-day return window. Neither the
+    FAQ's question nor its new answer retrieves that chunk at a usable rank, so the
+    retrieval-based conflict report misses it entirely."""
+    from app.rag.retriever import get_retriever
+    from app.services.kb_admin import competing_figures
+
+    answer = ("Most items can be returned within 5 days of delivery if unused. "
+              "Electronics have a 1-day window.")
+    retrieved = {
+        r.chunk_id
+        for q in ["What is your return policy?", answer]
+        for r in get_retriever().retrieve(q, top_k=6)
+    }
+    assert "POL-MEMBERSHIP-S03" not in retrieved, "premise: retrieval does not find it"
+
+    found = {h["chunk_id"] for h in
+             competing_figures("What is your return policy?", answer, "FAQ-009")}
+    assert "POL-MEMBERSHIP-S03" in found
+
+
+def test_the_figure_scan_ignores_the_same_number_about_something_else(client):
+    """The membership terms also say members are notified 30 days before a price change.
+    Same number, same unit, different fact — and reporting it would train an operator to
+    ignore the report."""
+    from app.services.kb_admin import competing_figures
+
+    found = {h["chunk_id"] for h in competing_figures(
+        "What is your return policy?",
+        "Most items can be returned within 5 days of delivery.",
+        "FAQ-009",
+    )}
+    assert "POL-MEMBERSHIP-S09" not in found
+    # Delivery-attempt and account-deletion windows are not return windows either.
+    assert "POL-SHIPPING-S04" not in found
+    assert "FAQ-045" not in found
+
+
+def test_the_figure_scan_requires_the_topic_to_govern_the_number(client):
+    """Co-occurrence in the same chunk is not enough - it produced 7 hits where 3 were
+    real. The topic word has to sit within a clause of the figure."""
+    from app.services import kb_admin
+
+    text = "Account -> Privacy -> Delete Account. Data is purged after 30 days."
+    assert kb_admin._figures(text) == {("30", "day")}
+    found = {h["chunk_id"] for h in kb_admin.competing_figures(
+        "What is your return policy?",
+        "Most items can be returned within 5 days.",
+        "FAQ-009",
+    )}
+    assert len(found) <= 4, f"the scan has gone imprecise again: {found}"
+
+
+def test_an_edit_reports_both_kinds_of_conflict(client, admin, cleanup):
+    """They find different things, so a write reports them separately."""
+    r = client.post(f"{PREFIX}/kb/faqs", headers=admin, json={
+        "question": "What is your return policy?",
+        "answer": ("Most items can be returned within 5 days of delivery if unused. "
+                   "Electronics have a 1-day window."),
+        "category": "returns_refunds", "chunk_id": "FAQ-009",
+    }).json()
+    cleanup.append(r["entry"]["id"])
+
+    same_question = {b["chunk_id"] for b in r["still_answered_by"]["by"]}
+    other_context = {h["chunk_id"] for h in r["competing_figures"]}
+    assert same_question, "retrieval-based report should fire"
+    assert other_context, "figure-scan report should fire"
+    assert other_context - same_question, "the scan must add something retrieval missed"
+    for hit in r["competing_figures"]:
+        assert hit["figures"], "each hit names the number that clashes"
+
+
+def test_a_figureless_answer_reports_no_competing_figures(client, admin, cleanup):
+    """No numbers in the edit means nothing to clash with - and no noise."""
+    r = client.post(f"{PREFIX}/kb/faqs", headers=admin, json={
+        "question": "Do you have a physical store I can visit?",
+        "answer": "ShopSphere is online only and does not operate physical stores.",
+        "category": "shipping",
+    }).json()
+    cleanup.append(r["entry"]["id"])
+    assert r["competing_figures"] is None

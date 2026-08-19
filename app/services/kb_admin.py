@@ -222,6 +222,10 @@ def disable_file_entry(
     ).scalar_one_or_none()
     if existing is not None:
         existing.status = "disabled"
+        if note:
+            # Without this the audit trail loses why an already-overridden chunk was
+            # retired - which is the whole point of recording "superseded by X".
+            existing.note = note
         db.commit()
         db.refresh(existing)
         return existing
@@ -237,6 +241,145 @@ def disable_file_entry(
     db.commit()
     db.refresh(row)
     return row
+
+
+_FIGURE = re.compile(r"(\d+)[\s-]*(day|days|hour|hours|week|weeks|month|months|%)\b", re.I)
+_UNIT_ALIAS = {"days": "day", "hours": "hour", "weeks": "week", "months": "month"}
+# How close a topic word must sit to a figure for it to govern it. 40 characters is about
+# one clause - enough for "returned within 45 days", short of a separate sentence.
+_FIGURE_NEAR = 40
+# Words that make a figure be *about* the same thing. "notified 30 days before a price
+# change" and "returns within 30 days" are both "30 days"; only the topic separates them.
+# Deliberately excludes deliver/ship/dispatch. Those say when a clock *starts* ("within 5
+# days of delivery"), not what the figure governs, so including them made every shipping
+# estimate look like a competing return window.
+_TOPIC_WORDS = re.compile(
+    r"\b(return|returns|refund|refunds|cancel|cancellation|exchange|replace|replacement|"
+    r"warranty|guarantee)\w*\b", re.I
+)
+
+
+def _figures(text: str) -> set[tuple[str, str]]:
+    return {
+        (n, _UNIT_ALIAS.get(u.lower(), u.lower())) for n, u in _FIGURE.findall(text)
+    }
+
+
+def competing_figures(question: str, answer: str, own_chunk_id: str) -> list[dict]:
+    """Other chunks stating a *different* number, in the same unit, about the same topic.
+
+    Retrieval cannot find these. Correct the return window in FAQ-009 and the membership
+    terms still promise Plus members a 45-day return window - but that chunk is phrased as
+    a member benefit, so neither the FAQ's question nor its new answer retrieves it at any
+    usable rank. It only surfaces if you go looking for the figure itself.
+
+    So this is deliberately lexical, not semantic, and deliberately narrow: same unit,
+    different value, and at least one shared topic word. That last condition is what keeps
+    "existing members are notified 30 days before any price change" out of a report about
+    return windows - it is the same number and the same unit, and it is not the same fact.
+    """
+    from app.rag.store import load_chunks
+
+    mine = _figures(answer)
+    if not mine:
+        return []
+    my_units = {u for _, u in mine}
+    my_topics = {w.lower()[:6] for w in _TOPIC_WORDS.findall(f"{question} {answer}")}
+    if not my_topics:
+        return []
+
+    found = []
+    for chunk in load_chunks():
+        if chunk.chunk_id == own_chunk_id:
+            continue
+        # Proximity, not co-occurrence. "Account -> Delete Account, purged after 30 days"
+        # and "45-day return window" both contain a topic word and a day figure; only the
+        # distance between them says which figure the topic actually governs.
+        topics = [
+            (m.start(), m.group(0).lower()[:6])
+            for m in _TOPIC_WORDS.finditer(chunk.text)
+        ]
+        clashing = sorted({
+            (m.group(1), _UNIT_ALIAS.get(m.group(2).lower(), m.group(2).lower()))
+            for m in _FIGURE.finditer(chunk.text)
+            if _UNIT_ALIAS.get(m.group(2).lower(), m.group(2).lower()) in my_units
+            and any(
+                word in my_topics and abs(pos - m.start()) <= _FIGURE_NEAR
+                for pos, word in topics
+            )
+        } - mine)
+        if clashing:
+            found.append({
+                "chunk_id": chunk.chunk_id,
+                "citation": chunk.citation,
+                "last_updated": chunk.last_updated,
+                "figures": [f"{n} {u}" for n, u in clashing],
+            })
+    return found
+
+
+def supersede(
+    db: Session, *, keep: str, retire: list[str], author_id: Optional[str] = None,
+) -> dict[str, Any]:
+    """Make one chunk the only answer to a question by retiring the ones it replaces.
+
+    Editing a FAQ cannot, on its own, change what a *different* document says. Correct
+    FAQ-009's return window to 5 days and POL-RETURNS-S02 still says 30 calendar days -
+    and for a query like "give me all the return policy data" the FAQ does not even reach
+    the top 4, so the model never sees the new figure and no prompt rule can help. The
+    stale text has to stop being retrievable; that is the only mechanism that works.
+
+    Retiring rather than rewriting is deliberate. Rewriting another document's prose to
+    match means either an LLM editing policy text unattended, or string surgery on
+    numbers - and "30 days before any price change" in the membership terms is a number
+    that must not be touched. Retiring is exact, reversible (it writes a marker row) and
+    leaves an audit trail naming what superseded what.
+
+    `keep` is never retired even if it appears in `retire`, so a bad call cannot delete
+    the very answer it was meant to promote.
+    """
+    keep = keep.strip()
+    targets = [c for c in dict.fromkeys(retire) if c and c != keep]
+    known = {c["chunk_id"] for c in file_chunks()}
+    db_rows = {
+        r.chunk_id: r for r in db.execute(select(KBEntry)).scalars().all()
+    }
+    if keep not in known and keep not in db_rows:
+        raise KBEntryNotFound(keep)
+
+    # Captured before retiring: the caller re-runs these through retrieval afterwards to
+    # find out whether `keep` actually covers what was removed. A policy section titled
+    # "Return window" answers "how long do I have to return an item?" and a FAQ about the
+    # return policy may not rank for that phrasing at all.
+    by_id = {c["chunk_id"]: c for c in file_chunks()}
+    questions: list[str] = []
+
+    retired, skipped = [], []
+    for chunk_id in targets:
+        if chunk_id in known:
+            source = by_id[chunk_id]
+            questions.append(source.get("question") or source.get("title") or chunk_id)
+            disable_file_entry(
+                db, chunk_id, author_id=author_id,
+                note=f"superseded by {keep}",
+            )
+            retired.append(chunk_id)
+        elif chunk_id in db_rows:
+            row = db_rows[chunk_id]
+            questions.append(row.question)
+            row.status = "disabled"
+            row.note = f"superseded by {keep}"
+            db.commit()
+            retired.append(chunk_id)
+        else:
+            skipped.append(chunk_id)
+
+    stats = reindex() if retired else {}
+    logger.info("superseded %s by %s", retired, keep)
+    return {
+        "keep": keep, "retired": retired, "not_found": skipped, "index": stats,
+        "questions_retired": [q for q in dict.fromkeys(questions) if q],
+    }
 
 
 def delete_entry(db: Session, entry_id: str) -> str:

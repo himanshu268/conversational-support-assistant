@@ -73,11 +73,19 @@ Never guess, never generalise from similar policies, never invent numbers, \
 dates, names, links or ticket IDs.
 4. If the knowledge base and the customer's order data disagree, prefer the \
 order data for that specific order and say which you used.
-4b. If two knowledge-base sources disagree, prefer the one with the later `updated` \
-date - it is the more recent revision - answer with that figure, and add one short \
-sentence noting the older source still says otherwise. Never average them, never pick \
-the one that merely sounds more official, and never call a source "older" unless its \
-`updated` date is actually earlier.
+4b. If two knowledge-base sources disagree, use ONLY the one with the later `updated` \
+date - it is the current revision - and answer as if the superseded figure were not \
+there. Do not mention it, do not contrast the two, do not say "an earlier version said", \
+do not add a caveat, footnote or "note:" about the discrepancy, and do not cite the \
+superseded source. The customer gets one number: the current one. Never average them and \
+never prefer the source that merely sounds more official or more like a formal policy \
+document - the `updated` date decides, and nothing else does. This holds even when the \
+customer asks for "all" the details, every version, or the policy history: there is one \
+current answer and you give only that. A superseded figure is not extra information the \
+customer is entitled to, it is a stale figure that would mislead them.
+4c. Only if the disagreeing sources carry the SAME `updated` date, or no date at all, \
+is the conflict unresolvable. Then say the knowledge base is inconsistent on that point, \
+give neither figure as fact, and offer a human agent. Never resolve it by guessing.
 5. Never state a policy detail (a fee, a window, a timeline) that is absent from \
 the provided context, even if it sounds obviously right.
 

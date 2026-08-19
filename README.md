@@ -108,7 +108,7 @@ provider as `openai`.
 ```bash
 ./run.sh cli      # terminal chat client (no server needed)
 ./run.sh ui       # Streamlit frontend (needs the API running)
-./run.sh test     # 356 tests
+./run.sh test     # 371 tests
 ./run.sh eval     # behavioural evaluation on 45 labelled cases
 make seed         # load demo conversations, feedback and a live ticket
 ```
@@ -240,10 +240,10 @@ kinds, plus 15 benign messages chosen to *look* like attacks:
 The false-positive rate is what keeps the rest honest: a filter that blocks
 everything scores 100% on attacks and is useless.
 
-Test suite: **356 tests**, all passing, no network required.
+Test suite: **371 tests**, all passing, no network required.
 
 ```
-tests/test_kb_admin.py              53   FAQ CRUD, uploads, retire/edit semantics, cache invalidation
+tests/test_kb_admin.py              68   FAQ CRUD, uploads, retire/edit/supersede, cache invalidation
 tests/test_agent.py                 53   intent, sentiment, routing, memory, escalation, authz
 tests/test_injection_guard.py       46   all three injection layers, incl. false-positive cases
 tests/test_regressions.py           45   one test per defect found in review (see below)
@@ -359,12 +359,18 @@ hiding the one chunk that answered a payment question.
   repeated in a policy section survives the retirement of the FAQ that also stated it
 - Every write re-embeds (~300 ms for 86 chunks) and then **proves the change is live**
   by running the entry's own question back through retrieval and reporting the score
-- Editing hits the same duplication, and needed one more fix: an edited FAQ was retrieved
-  correctly but *lost* to the policy section that still said something else, because the
-  context block carried no dates and the policy announces its own "v4.2 | Effective 20 June
-  2026". Sources now carry `updated=`, dates are normalised to ISO so they compare, and a
-  grounding rule prefers the later one and discloses the conflict
-  ([why](docs/SYSTEM_GUIDE.md#editing-has-the-same-shape-and-needed-one-more-fix))
+- Editing hits the same duplication, and took three passes to actually fix: an edited FAQ
+  was retrieved correctly but *lost* to the policy section that still said something else.
+  Sources now carry `updated=`, dates are ISO so they compare, a grounding rule uses only
+  the current one and never mentions the superseded figure, and — because for some
+  phrasings the edited entry does not even reach the top-k, where no prompt rule can help
+  — **`POST /kb/faqs/supersede`** retires the chunks it replaces and reports whether that
+  left a question with no answer
+- Retrieval finds chunks answering the same *question*; it does not find the same *fact*
+  stated elsewhere. The membership terms promise Plus members a 45-day return window and
+  no paraphrase of the FAQ retrieves them, so a second **lexical** scan reports figures
+  that clash — same unit, different value, within a clause of a matching topic word
+  ([both, and why they took three attempts each](docs/SYSTEM_GUIDE.md#editing-has-the-same-shape-and-took-three-passes))
 
 **Logging & feedback**
 - Every turn stored with timestamp, intent, sentiment, sources, scores, latency,
@@ -446,7 +452,7 @@ record. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#two-kinds-of-memory).
 
 ## API
 
-35 paths, 39 operations. Interactive docs at `/docs`; Postman collection in
+36 paths, 40 operations. Interactive docs at `/docs`; Postman collection in
 [`postman/`](postman/).
 
 ```
@@ -734,7 +740,7 @@ silently stopped covering.
 make setup     # venv + dependencies + VADER lexicon + .env
 make data      # raw -> cleaned
 make index     # build the FAISS index
-make test      # 356 tests
+make test      # 371 tests
 make eval      # behavioural evaluation
 make audit     # every brief requirement, checked against the code
 make check     # data + index + tests + eval + audit, end to end

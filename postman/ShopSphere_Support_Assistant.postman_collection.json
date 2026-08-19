@@ -1640,6 +1640,54 @@
           ]
         },
         {
+          "name": "Supersede the chunks that still state the old figure",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{api}}/kb/faqs/supersede",
+              "host": [
+                "{{api}}"
+              ],
+              "path": [
+                "kb",
+                "faqs",
+                "supersede"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"keep\": \"FAQ-009\",\n  \"retire\": [\n    \"POL-RETURNS-S02\"\n  ],\n  \"verify_question\": \"give me all the return policy data existed\"\n}"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "description": "Editing FAQ-009 cannot change what POL-RETURNS-S02 says, and for this query phrasing FAQ-009 does not even reach the top-k - so the old 30-day figure still gets quoted. This retires the chunks the edit replaces, then re-runs every question they used to answer through the real retrieval top-k and reports any that now retrieve nothing (coverage_gaps)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('the stale chunk was retired', () => pm.expect(b.retired).to.include('POL-RETURNS-S02'));",
+                  "pm.test('and is no longer retrievable', () => pm.expect(b.still_reachable).to.eql([]));",
+                  "pm.test('it reports what it checked', () => pm.expect(b.probes.length).to.be.above(0));",
+                  "if (b.coverage_gaps.length) { console.warn('retiring left questions unanswered:', b.coverage_gaps); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Delete the override -> the authored answer returns",
           "request": {
             "method": "DELETE",

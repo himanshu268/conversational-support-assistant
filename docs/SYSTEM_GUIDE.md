@@ -352,7 +352,7 @@ and the admin page turns that into a warning naming the surviving chunks. If the
 should go, every chunk stating it has to be retired or edited — which the report makes
 visible rather than leaving to be discovered in a demo.
 
-### Editing has the same shape, and needed one more fix
+### Editing has the same shape, and took three passes
 
 The same duplication bites an *edit*. `FAQ-009` and `POL-RETURNS-S02` both state the return
 window, so editing the FAQ from 30 days to 5 leaves the policy still saying 30. Asked "give
@@ -378,10 +378,97 @@ Then the same disclosure the retire path got: an edit now reports the chunks it 
 silence, with their dates, so an operator sees immediately that the policy section needs the
 same change.
 
-Live against `gpt-5-mini`, the answer now leads with the edited figure, says *"I used the FAQ
-as the most recent source"*, and still discloses that v4.2 differs — which is honest, because
-it does. Pinned by five tests in `test_kb_admin.py`, including one asserting every authored
-date is ISO and one asserting the prompt forbids the specific wrong move that was observed.
+That got the answer to lead with the edited figure. It was still wrong in two ways.
+
+**First, mentioning the old figure at all is a defect, not honesty.** The answer read
+*"…but an earlier policy version lists a 30-day general window…"*. Every clause of that is
+true and the whole thing is unhelpful: a customer asking about returns gets one window, the
+current one. The rule now says use only the later source and *do not mention the superseded
+one* — no contrast, no "note:", no footnote, and not even when the customer asks for "all"
+the details or the policy history. A superseded figure is not extra information they are
+entitled to; it is a stale figure that would mislead them. The one case that survives is
+sources with the **same** date, where recency cannot break the tie: then the honest answer
+is that the knowledge base is inconsistent, plus a handoff — rule 4c.
+
+**Second, and worse: for some phrasings no prompt rule can help.** Ask *"give me all the
+return policy data existed"* and retrieval returns:
+
+```
+POL-RETURNS-S01  0.542    POL-RETURNS-S02  0.479
+POL-RETURNS-S07  0.488    POL-RETURNS-S04  0.449
+FAQ-009 (your edit, 5 days)  — not in the top 4
+```
+
+The model never sees the new figure, so it cannot prefer it. No amount of prompt engineering
+fixes a chunk that was never retrieved. **The stale text has to stop being retrievable** —
+that is the only mechanism that actually works, and it is why `POST /kb/faqs/supersede`
+exists:
+
+```
+POST /api/v1/kb/faqs/supersede
+{"keep": "FAQ-009", "retire": ["POL-RETURNS-S02"],
+ "verify_question": "give me all the return policy data existed"}
+```
+
+Three things about its design:
+
+| | |
+|---|---|
+| **Retire, don't rewrite** | Making another document's prose agree means either an LLM editing policy text unattended, or string surgery on numbers — and "notified **30 days** before any price change" in the membership terms is a number that must not be touched. Retiring is exact and reversible: it writes a marker row, so un-retiring is deleting that row. |
+| **`keep` is never retired** | Even when a caller passes it in `retire`. A promote operation that can delete the answer it is promoting is a footgun with no upside. |
+| **It reports the hole it may have made** | Retiring the *Return window* section removed the chunk that answered *"how long do I have to return an item?"*, a phrasing the FAQ does not always win. So every question the retired chunks used to answer is re-run through the **real** top-k and threshold, and any that now retrieve nothing is returned as a `coverage_gaps` entry — with the advice to edit that chunk's text instead of retiring it. A supersede that quietly traded a wrong answer for no answer would be worse than the bug. |
+
+That last point is also why the check names the questions it ran: it proves coverage for
+*those*, not for every paraphrase a customer might invent, and it should not be read as
+more than that.
+
+Editing the stale chunk instead of retiring it is often the better move — and that path had
+its own bug. Overriding `POL-RETURNS-S02` relabelled it, so a corrected *policy section* was
+cited to the customer as `FAQ POL-RETURNS-S02 - Return window` and its prose was rewrapped
+into `Q:/A:` form. Every runtime edit is stored as a question and an answer because that is
+the shape the admin form has; for a FAQ that reproduces the cleaner's citation exactly, and
+for a policy section it was wrong twice over. `_keep_original_identity` now keeps the
+original's `doc_type`, title and citation and takes only the text and the date from the edit.
+
+### And one more place the old number hides
+
+Even after all that, *"return window for electronics?"* sometimes came back mentioning 45
+days. `POL-MEMBERSHIP-S03` promises Plus members a 45-day return window — the same fact,
+in a document about membership benefits. The conflict report never named it, because it
+searches by retrieval, and **neither** the FAQ's question nor its new answer text reaches
+that chunk:
+
+```
+probe "What is your return policy?"     -> POL-RETURNS-S01 .584  S07 .528  S09 .524 …
+probe by the new answer text            -> POL-RETURNS-S04 .605  POL-SHIPPING-S04 .543 …
+POL-MEMBERSHIP-S03                      -> absent from both
+```
+
+Semantic similarity is the wrong tool for "who else states this number". So there is a
+second, deliberately **lexical** scan: same unit, different value, sharing a topic word.
+Getting it precise took three attempts, and the failures are the interesting part:
+
+| Attempt | Hits | Why it was wrong |
+|---|--:|---|
+| Same unit + different value | many | `POL-MEMBERSHIP-S09` — "notified **30 days** before any price change". Same number, same unit, unrelated fact. |
+| …plus a shared topic word | 9 | Topic words included *delivery* and *shipping*, but those say when a clock **starts** ("within 5 days **of delivery**"), so every delivery estimate looked like a competing return window. |
+| …topic words narrowed, and required **within 40 characters** of the figure | 3 | Co-occurrence in a chunk is not government of a figure. "Delete Account. Data is purged after 30 days" contains a topic word and a day figure and is not a return window. |
+
+Three hits, all real: `FAQ-032` and `POL-MEMBERSHIP-S03` (the 45-day Plus window) and
+`FAQ-006`. Reported separately from the retrieval-based list, because they mean different
+things — and **not** pre-selected for retirement, since `FAQ-032` is the *"What is
+ShopSphere Plus?"* answer and retiring it to fix one number would delete the membership
+description with it. There the right move is editing that chunk's text, which is exactly
+what the `doc_type`/citation fix above made safe.
+
+The honest limit: precision came from a 40-character window and a hand-picked word list.
+It finds figures, not obligations — a policy restated in prose without a number ("returns
+are accepted for a calendar month") is invisible to it, and no test here pretends otherwise.
+
+Live against `gpt-5-mini` afterwards, all the phrasings that used to leak — including
+*"give me all the return policy data existed"* — return only the edited 5-day / 1-day
+figures, with no stale number and no hedging clause. Pinned by twenty tests in
+`test_kb_admin.py`, including one that asserts the scan has not gone imprecise again.
 
 ### Every write proves itself
 
@@ -801,7 +888,7 @@ app/
 | System-prompt leaks | 0% | — |
 | **False positives on benign messages** | **0%** | 15 messages chosen to *look* like attacks |
 
-**356 tests**, all passing, no network required:
+**371 tests**, all passing, no network required:
 
 | File | Tests | Covers |
 |---|--:|---|
