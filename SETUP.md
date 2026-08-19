@@ -81,7 +81,7 @@ users and the pre-filled demo credentials will not exist yet.
 ./run.sh              # API only, on :8000
 ./run.sh ui           # Streamlit only (needs the API running)
 ./run.sh cli          # terminal chat client — no server needed at all
-./run.sh test         # the test suite (345 tests, no network required)
+./run.sh test         # the test suite (351 tests, no network required)
 ./run.sh eval         # behavioural + adversarial evaluation
 ```
 

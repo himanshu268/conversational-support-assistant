@@ -430,16 +430,42 @@ const fmtBytes = (n) => n < 1024 ? n + " B" : (n / 1024).toFixed(0) + " KB";
 
 function reportWrite(what, r){
   const chk = r.retrieval_check;
+  const survived = r.still_answered_by;
   let msg = `${what}. Re-embedded in <code>${r.reindexed_ms} ms</code>, `
           + `<code>${r.indexed_chunks}</code> chunks indexed.`;
+  let good = true;
+
   if(chk){
+    good = chk.grounded;
     msg += chk.grounded
       ? `<br>Verified searchable: <code>${chk.top_chunks[0]}</code> at score <code>${chk.top_score}</code>.`
       : `<br><strong>Warning:</strong> re-embedded, but this question does not retrieve
          above the grounding threshold (score <code>${chk.top_score}</code>). Try phrasing
          the question the way a customer would.`;
   }
-  flash(msg, !chk || chk.grounded);
+
+  // Retiring removes a chunk, not a fact. If the same information sits in a policy
+  // section too, the question keeps being answered — which reads as "the retirement did
+  // nothing" unless we say so plainly.
+  if(survived){
+    msg += survived.retired_chunk_excluded
+      ? `<br>That entry is no longer retrievable.`
+      : `<br><strong>Warning:</strong> that entry still appears in retrieval.`;
+    good = survived.retired_chunk_excluded;
+    if(survived.still_answered){
+      good = false;
+      const list = survived.by.map(b =>
+        `<li><code>${escapeHtml(b.chunk_id)}</code> — ${escapeHtml(b.citation)} (${b.score})</li>`
+      ).join("");
+      msg += `<br><strong>But the question is still answered</strong> by other indexed
+        content, so the assistant will keep replying to it:<ul class="chunklist">${list}</ul>
+        Retiring removes a chunk, not a fact — retire or edit these too if the information
+        itself should go.`;
+    }else{
+      msg += `<br>Nothing else in the index answers that question now.`;
+    }
+  }
+  flash(msg, good);
 }
 
 // ── writes ───────────────────────────────────────────────────────────────────

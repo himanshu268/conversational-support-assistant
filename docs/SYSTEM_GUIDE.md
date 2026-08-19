@@ -317,6 +317,41 @@ The trade-off is deliberate: a retirement is reversible and leaves an audit trai
 authored corpus stays a clean diff. The cost is that `kb_entries` accumulates one row per
 retired entry — which is the point, not a leak.
 
+**A retired chunk is never used to generate an answer**, and that holds three ways over:
+it is excluded from the merged corpus, so the retriever cannot resolve it; its vector is
+removed from the store on reindex; and even against a *stale* index the retriever drops
+any id the merged list no longer knows, before scoring it.
+
+That guarantee was broken until it was tested for. The `retrieve` node carries
+`CachePolicy(ttl=300)`, and `reindex()` was not invalidating it — so the index and the
+retriever were both correct while the node never ran to consult them, and a retired FAQ
+kept reaching the model for up to five minutes. Reproduced, fixed by clearing the graph's
+node cache on every knowledge-base write, and pinned by
+`test_retiring_invalidates_the_retrieval_node_cache`.
+
+### Retiring removes a chunk, not a fact
+
+Worth setting expectations on, because it reads as a failed retirement. Retire
+`FAQ-033` ("How much does Plus cost?") and the assistant will still answer that question —
+because `POL-MEMBERSHIP-S02`, the membership policy's price table, independently states
+the same figure and is still active.
+
+The retirement worked exactly as specified: that chunk is gone from retrieval and is not
+cited. What survives is a *different* chunk. So the retire response now reports what still
+answers the question:
+
+```json
+"still_answered_by": {
+  "retired_chunk_excluded": true,
+  "still_answered": true,
+  "by": [{"chunk_id": "POL-MEMBERSHIP-S02", "score": 0.584, "citation": "…section 1: Plans and prices"}]
+}
+```
+
+and the admin page turns that into a warning naming the surviving chunks. If the *fact*
+should go, every chunk stating it has to be retired or edited — which the report makes
+visible rather than leaving to be discovered in a demo.
+
 ### Every write proves itself
 
 A write re-embeds the corpus and then runs the new entry's **own question** back through
@@ -735,7 +770,7 @@ app/
 | System-prompt leaks | 0% | — |
 | **False positives on benign messages** | **0%** | 15 messages chosen to *look* like attacks |
 
-**345 tests**, all passing, no network required:
+**351 tests**, all passing, no network required:
 
 | File | Tests | Covers |
 |---|--:|---|

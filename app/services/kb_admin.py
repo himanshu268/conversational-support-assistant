@@ -350,15 +350,22 @@ def delete_document(db: Session, document_id: str) -> tuple[str, int]:
 # ------------------------------------------------------------------ embedding
 
 def reindex() -> dict[str, Any]:
-    """Re-embed the merged corpus and reopen the vector store.
+    """Re-embed the merged corpus, reopen the vector store, and drop every stale cache.
 
     Deliberately synchronous and total. At this size a full rebuild is ~2 s, and doing
     it inline means an edit is searchable by the time the HTTP call returns - no queue,
     no "eventually consistent knowledge base" to reason about.
 
-    At a corpus where that stops holding, the change is to upsert just the touched
-    chunk: both backends support it (`FAISS.add_documents`, Chroma `upsert`), and the
-    adapter in app/rag/vector_store.py is where it would go.
+    The graph's cache clear is not optional. The `retrieve` node carries
+    CachePolicy(ttl=300) keyed on intent + query, so without invalidating it a retired
+    FAQ kept being handed to the model for up to five minutes after being retired: the
+    index and the retriever were correct, and the node never ran to consult them.
+    Reproduced, then pinned by
+    tests/test_kb_admin.py::test_retiring_invalidates_the_retrieval_node_cache.
+
+    At a corpus where a full rebuild stops being cheap, the change is to upsert just the
+    touched chunk - both backends support it (`FAISS.add_documents`, Chroma `upsert`) -
+    and app/rag/vector_store.py is where it would go. The cache clear still applies.
     """
     from app.rag.retriever import get_retriever
     from app.rag.store import build_index, clear_caches
@@ -368,7 +375,24 @@ def reindex() -> dict[str, Any]:
     manifest = build_index(force=True)
     clear_caches()
     get_retriever.cache_clear()
+    _clear_graph_cache()
     stats = get_retriever().stats()
     elapsed = int((time.perf_counter() - started) * 1000)
     logger.info("reindexed in %d ms: %s chunks", elapsed, stats.get("chunks"))
     return {"reindexed_ms": elapsed, "manifest": manifest, "index": stats}
+
+
+def _clear_graph_cache() -> None:
+    """Invalidate cached node results that were computed against the old corpus.
+
+    Clearing the whole cache rather than selected keys: knowledge-base writes are rare,
+    the cache only holds retrieval results, and reasoning about which cached intent and
+    query combinations a single edit could have invalidated is a good way to leave one
+    behind.
+    """
+    try:
+        from app.agent.graph import get_app
+
+        get_app().clear_cache()
+    except Exception as exc:                        # pragma: no cover - never block a write
+        logger.warning("could not clear the graph node cache: %s", exc)

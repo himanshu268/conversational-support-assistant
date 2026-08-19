@@ -291,6 +291,13 @@ class FAQWriteResponse(BaseModel):
         default=None,
         description="the new/updated entry's own question, run back through retrieval",
     )
+    still_answered_by: Optional[dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "set when retiring: the chunks that STILL answer that question. Retiring one "
+            "chunk removes that chunk, not a fact repeated in another one."
+        ),
+    )
 
 
 class KBFileEntry(BaseModel):

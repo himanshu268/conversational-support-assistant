@@ -30,9 +30,11 @@ from app.schemas import (
     KBFileEntry,
     KBOverview,
 )
+from app.config import get_settings
 from app.services import kb_admin
 
 logger = logging.getLogger(__name__)
+settings = get_settings()
 router = APIRouter(prefix="/kb", tags=["knowledge base"])
 
 
@@ -50,17 +52,47 @@ def _retrieval_check(question: str) -> dict:
     }
 
 
+def _survivors(question: str, retired_chunk_id: str) -> dict:
+    """After retiring a chunk, what still answers the question it answered?
+
+    Retiring removes a chunk, not a fact. The same figure often appears in a policy
+    section as well as a FAQ, so the question can keep being answered from the other
+    one - which looks like the retirement failed when it did exactly what it says.
+    Reporting it turns a confusing outcome into an informative one.
+    """
+    from app.rag.retriever import get_retriever
+
+    retriever = get_retriever()
+    results = [r for r in retriever.retrieve(question, top_k=4)
+               if r.chunk_id != retired_chunk_id]
+    answering = [r for r in results if r.score >= settings.relevance_threshold]
+    return {
+        "question": question,
+        "retired_chunk_excluded": retired_chunk_id not in
+                                  [r.chunk_id for r in retriever.retrieve(question, top_k=8)],
+        "still_answered": bool(answering),
+        "by": [{"chunk_id": r.chunk_id, "citation": r.citation, "score": r.score}
+               for r in answering],
+    }
+
+
 def _write_response(
     entry=None, *, deleted_chunk_id: Optional[str] = None,
     check_question: Optional[str] = None,
+    retired_chunk_id: Optional[str] = None,
 ) -> FAQWriteResponse:
     result = kb_admin.reindex()
+    survivors = None
+    if retired_chunk_id and check_question:
+        survivors = _survivors(check_question, retired_chunk_id)
     return FAQWriteResponse(
         entry=FAQOut.model_validate(entry) if entry is not None else None,
         deleted_chunk_id=deleted_chunk_id,
         reindexed_ms=result["reindexed_ms"],
         indexed_chunks=result["index"]["chunks"],
-        retrieval_check=_retrieval_check(check_question) if check_question else None,
+        retrieval_check=(_retrieval_check(check_question)
+                         if check_question and not retired_chunk_id else None),
+        still_answered_by=survivors,
     )
 
 
@@ -220,6 +252,9 @@ def update_faq(
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No knowledge-base entry {entry_id}")
     except ValueError as exc:
         raise HTTPException(422, str(exc))
+    if entry.status == "disabled":
+        return _write_response(entry, check_question=entry.question,
+                               retired_chunk_id=entry.chunk_id)
     return _write_response(entry, check_question=entry.question)
 
 
@@ -236,7 +271,8 @@ def disable_file_entry(
     except kb_admin.KBEntryNotFound:
         raise HTTPException(status.HTTP_404_NOT_FOUND,
                             f"No authored chunk {chunk_id}")
-    return _write_response(entry)
+    return _write_response(entry, check_question=entry.question,
+                           retired_chunk_id=chunk_id)
 
 
 @router.delete("/faqs/{entry_id}", response_model=FAQWriteResponse)

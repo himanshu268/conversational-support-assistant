@@ -607,3 +607,139 @@ def test_the_ui_labels_the_action_by_what_it_does_not_by_the_verb(client):
     assert "the text still exists in <code>data/</code>" in page
     # And the authored-table confirm explains why a file entry cannot just be removed.
     assert "version-controlled" in page and "baked into the image" in page
+
+
+# ────────────── retiring removes a chunk, not a fact ──────────────
+
+def test_a_retired_chunk_is_never_used_to_generate_an_answer(client, admin):
+    """The guarantee: a retired entry cannot reach the model's context."""
+    body = client.post(f"{PREFIX}/kb/faqs/files/FAQ-033/disable", headers=admin).json()
+    try:
+        assert body["still_answered_by"]["retired_chunk_excluded"] is True
+
+        # Not retrievable...
+        found = _search(client, "how much does Plus cost per year")
+        assert "FAQ-033" not in [r["chunk_id"] for r in found["results"]]
+
+        # ...and not cited by a live answer.
+        chat = client.post(f"{PREFIX}/chat", json={
+            "message": "how much does Plus cost per year?"}).json()
+        assert "FAQ-033" not in [s["chunk_id"] for s in chat["sources"]]
+    finally:
+        client.delete(f"{PREFIX}/kb/faqs/{body['entry']['id']}", headers=admin)
+
+
+def test_retiring_reports_what_still_answers_the_question(client, admin):
+    """FAQ-033 and the membership policy both state the annual price, so retiring the
+    FAQ leaves the question answerable. That looks like a failed retirement unless the
+    response says so — which is the whole point of this field."""
+    body = client.post(f"{PREFIX}/kb/faqs/files/FAQ-033/disable", headers=admin).json()
+    try:
+        survived = body["still_answered_by"]
+        assert survived["still_answered"] is True
+        assert survived["by"], "the surviving chunks must be named, not just counted"
+        assert all(b["score"] >= 0.3 for b in survived["by"])
+        assert "FAQ-033" not in [b["chunk_id"] for b in survived["by"]]
+    finally:
+        client.delete(f"{PREFIX}/kb/faqs/{body['entry']['id']}", headers=admin)
+
+
+def test_the_fact_only_disappears_once_every_chunk_stating_it_is_retired(client, admin):
+    """Retiring the FAQ and the policy section together does remove the figure."""
+    from app.rag.store import read_file_chunks
+
+    needle = "1,499"
+    stating = [c.chunk_id for c in read_file_chunks() if needle in c.text]
+    assert len(stating) > 1, "this test only means something if the fact is duplicated"
+
+    created = []
+    try:
+        for chunk_id in stating:
+            created.append(client.post(
+                f"{PREFIX}/kb/faqs/files/{chunk_id}/disable", headers=admin
+            ).json()["entry"]["id"])
+
+        chat = client.post(f"{PREFIX}/chat", json={
+            "message": "how much does Plus cost per year?"}).json()
+        assert needle not in chat["answer"]
+        assert not any(c in [s["chunk_id"] for s in chat["sources"]] for c in stating)
+    finally:
+        for entry_id in created:
+            client.delete(f"{PREFIX}/kb/faqs/{entry_id}", headers=admin)
+
+
+def test_a_stale_index_still_cannot_serve_a_retired_chunk(client, admin, db):
+    """Defence in depth: the retirement takes effect even if the index is not rebuilt.
+
+    The vector store still holds the vector until the next reindex, so a search can
+    return its id — but the merged chunk list no longer knows it, and the retriever
+    drops any id it cannot resolve before scoring it.
+    """
+    from app.rag.retriever import get_retriever
+    from app.rag.store import clear_caches
+    from app.services import kb_admin
+
+    entry = kb_admin.disable_file_entry(db, "FAQ-033", note="stale-index probe")
+    try:
+        clear_caches()                     # forget the merged list, keep the old index
+        get_retriever.cache_clear()
+        retriever = get_retriever()
+        assert "FAQ-033" not in retriever.by_id
+        results = retriever.retrieve("how much does Plus cost per year", top_k=6)
+        assert "FAQ-033" not in [r.chunk_id for r in results]
+    finally:
+        kb_admin.delete_entry(db, entry.id)
+        kb_admin.reindex()
+
+
+def test_retiring_invalidates_the_retrieval_node_cache(client, admin, db):
+    """A retired chunk must not survive in a cached retrieval result.
+
+    The `retrieve` node carries CachePolicy(ttl=300) keyed on intent + query. Before
+    reindex() cleared it, the index and the retriever were both correct and the node
+    simply never ran to consult them — so asking the same question again returned the
+    pre-retirement chunks, and a retired FAQ kept reaching the model for five minutes.
+
+    This test only means something if the first call populates that cache, which is why
+    it asks the identical question twice.
+    """
+    from app.services import kb_admin
+
+    question = "how much does Plus cost per year?"
+    first = client.post(f"{PREFIX}/chat", json={"message": question}).json()
+    assert "FAQ-033" in [s["chunk_id"] for s in first["sources"]], \
+        "precondition: this question should retrieve FAQ-033 and cache that result"
+
+    entry = kb_admin.disable_file_entry(db, "FAQ-033", note="cache invalidation test")
+    kb_admin.reindex()
+    try:
+        second = client.post(f"{PREFIX}/chat", json={"message": question}).json()
+        assert "FAQ-033" not in [s["chunk_id"] for s in second["sources"]], \
+            "a retired chunk was served from the node cache"
+    finally:
+        kb_admin.delete_entry(db, entry.id)
+        kb_admin.reindex()
+
+    # And it comes back once un-retired, rather than being cached out of existence.
+    third = client.post(f"{PREFIX}/chat", json={"message": question}).json()
+    assert "FAQ-033" in [s["chunk_id"] for s in third["sources"]]
+
+
+def test_adding_a_faq_also_invalidates_the_cache(client, admin):
+    """Same failure in the other direction: a question asked before an entry existed
+    would keep returning the cached miss."""
+    question = "do you deliver to hotels and serviced apartments?"
+    before = client.post(f"{PREFIX}/chat", json={"message": question}).json()
+
+    created = client.post(f"{PREFIX}/kb/faqs", headers=admin, json={
+        "question": "Do you deliver to hotels and serviced apartments?",
+        "answer": ("Yes. Add the room number or reservation name to the address line and "
+                   "the courier will hold the parcel at reception if you are out."),
+        "category": "shipping",
+    }).json()
+    try:
+        after = client.post(f"{PREFIX}/chat", json={"message": question}).json()
+        assert created["entry"]["chunk_id"] in [s["chunk_id"] for s in after["sources"]]
+        assert after["sources"] != before["sources"]
+    finally:
+        client.delete(f"{PREFIX}/kb/faqs/{created['entry']['id']}", headers=admin)
