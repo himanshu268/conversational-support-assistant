@@ -261,6 +261,34 @@ the question far more than the body.
 
 Deleting a document cascades to every chunk it contributed.
 
+### Where an uploaded document actually lives
+
+Worth being exact about, because "we store it in the vector database" is only a third of
+the answer:
+
+| Piece | Where | Rebuildable? |
+|---|---|---|
+| **The original file bytes** | **nowhere — discarded after parsing** | no |
+| Extracted chunk text | SQLite `kb_entries.answer` | source of truth |
+| Upload metadata (filename, size, chunk count) | SQLite `kb_documents` | source of truth |
+| Embeddings | the vector store — `index.faiss`, or Chroma | yes, from SQLite |
+| A second copy of the chunk text | the vector store's docstore (`index.pkl`) | yes, from SQLite |
+
+So the direction of dependency is one-way: **the vector store can always be rebuilt from
+SQLite, and SQLite cannot be rebuilt from the vector store or from the file** — because
+the file no longer exists. The text in `kb_entries` is the thing to back up.
+
+Keeping only the extracted text is deliberate: it is what retrieval needs, it keeps the
+database small, and it avoids holding customer-uploaded binaries. It has one real cost,
+stated here rather than discovered later:
+
+> **You cannot re-chunk an existing document.** If the chunking strategy changes — a
+> different window size, better PDF extraction — existing documents keep their old
+> chunks and have to be re-uploaded to benefit. Retaining the original as a blob on
+> `kb_documents` (the 2 MB upload cap already bounds it) would fix that and enable a
+> "download original" and "re-chunk" action. It is a deliberate omission, not an
+> oversight — see [Recommendations](#15-recommendations).
+
 ### Every write proves itself
 
 A write re-embeds the corpus and then runs the new entry's **own question** back through
@@ -709,6 +737,11 @@ app/
    given last month cannot be reproduced after a KB edit. Storing the chunk hash on
    `message_logs` would make old answers auditable.
 6. **Build the Docker image once and pin the digest.** See the caveat in [§12](#12-running-it-in-docker).
+7. **Retain uploaded originals.** Today only the extracted text is kept, so a change to
+   the chunking strategy cannot be applied to documents already ingested — they have to
+   be re-uploaded. A `content` blob on `kb_documents` (bounded by the existing 2 MB cap)
+   plus a re-chunk endpoint closes that, and gives operators a "download original"
+   action. Worth doing before anyone uploads a document they cannot easily replace.
 
 ### Where the quality ceiling actually is
 

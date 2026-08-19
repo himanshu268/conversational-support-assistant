@@ -321,7 +321,10 @@ hiding the one chunk that answered a payment question.
   knowledge base is what every answer is grounded in
 - **Document upload** (`.txt`, `.md`, `.html`, `.csv`, `.json`, text-based `.pdf`):
   split on the document's own headings and paragraphs, embedded, and then retrieved and
-  cited exactly like a FAQ — there is no separate document retrieval path to keep in sync
+  cited exactly like a FAQ — there is no separate document retrieval path to keep in sync.
+  Only the *extracted text* is kept (in SQLite); the original file is discarded after
+  parsing, which is deliberate and has one documented cost —
+  [where uploads live](docs/SYSTEM_GUIDE.md#where-an-uploaded-document-actually-lives)
 - Every stored question **and its answer** is visible on the page, so you can see what
   is actually indexed rather than just a list of titles
 - Two layers that never fight: the authored corpus in `data/` stays the git-reviewable

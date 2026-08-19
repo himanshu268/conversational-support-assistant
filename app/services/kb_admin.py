@@ -287,6 +287,12 @@ def add_document(
     Each chunk becomes a KBEntry, so uploaded content goes through exactly the same
     merge and embedding path as a hand-written FAQ. Nothing downstream needs to know a
     chunk came from a file rather than a form.
+
+    NOTE: the original bytes are NOT retained. Only the extracted text is stored, in
+    `kb_entries.answer`, with the vector store holding embeddings derived from it. That
+    keeps the database small and avoids holding customer binaries, at the cost of not
+    being able to re-chunk an already-ingested document if the strategy changes - see
+    docs/SYSTEM_GUIDE.md for the trade-off and the fix.
     """
     from app.rag.ingest import parse_document
 
