@@ -2,7 +2,7 @@
 PY := .venv/bin/python
 PIP := .venv/bin/pip
 
-.PHONY: help setup data index api ui cli test eval seed demo clean reset check \
+.PHONY: help setup data index api ui cli test eval seed demo clean reset check audit \
         docker docker-up docker-run docker-test docker-eval docker-ui docker-chroma docker-down
 
 help:
@@ -15,7 +15,8 @@ help:
 	@echo "make test    - run the test suite (256 tests)"
 	@echo "make eval    - run the behavioural evaluation"
 	@echo "make seed    - load demo conversations, feedback and a ticket"
-	@echo "make check   - data + index + tests + eval, end to end"
+	@echo "make audit   - check every assignment requirement against the code"
+	@echo "make check   - data + index + tests + eval + audit, end to end"
 	@echo "make reset   - delete the local databases (keeps the index)"
 	@echo ""
 	@echo "make docker-up     - build, start and smoke-test in Docker (start here)"
@@ -57,7 +58,10 @@ eval:
 seed:
 	$(PY) scripts/seed_demo.py
 
-check: data index test eval
+audit:
+	$(PY) scripts/audit_requirements.py
+
+check: data index test eval audit
 	@echo "All checks passed."
 
 reset:

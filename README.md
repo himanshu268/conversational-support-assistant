@@ -337,7 +337,8 @@ hiding the one chunk that answered a payment question.
 - JWT auth with multi-user session ownership; anonymous chat still allowed
 - Mock customer-profile API, exposed over HTTP as well as in-process
 - Three frontends: web chat, Streamlit, terminal CLI
-- 39-request Postman collection with chained variables and assertions
+- 57-request Postman collection across 8 folders, with chained variables and assertions,
+  replayed against a live server to confirm every request still works
 - SSE endpoint streaming stage progress and sources (deliberately not tokens — see
   [docs/SAFETY.md](docs/SAFETY.md#why-there-is-no-token-streaming))
 - LangGraph idioms: per-node retry policies, retrieval caching, per-session locking,
@@ -672,6 +673,18 @@ built. Verified instead: every pinned dependency has Python 3.12 wheels (`bcrypt
 with no port collisions across profiles, and each build-time command was run locally.
 Treat the build as untested until it runs once.
 
+## Verifying it against the brief
+
+```bash
+make audit          # every Assignment 103 requirement, checked against the code
+```
+
+43 checks with the evidence for each: **42 pass, 1 deliberate gap** (the
+Telegram/Slack/WhatsApp bonus, below). It exits non-zero if anything regresses, and it
+has already earned its keep — it caught a dependency that looked dead on a grep but is
+load-bearing for the embedding stack, and ten endpoints the Postman collection had
+silently stopped covering.
+
 ## Development
 
 ```bash
@@ -680,7 +693,8 @@ make data      # raw -> cleaned
 make index     # build the FAISS index
 make test      # 175 tests
 make eval      # behavioural evaluation
-make check     # data + index + tests + eval, end to end
+make audit     # every brief requirement, checked against the code
+make check     # data + index + tests + eval + audit, end to end
 make reset     # wipe the local databases (keeps the index)
 ```
 
