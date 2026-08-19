@@ -36,8 +36,8 @@ returning it, and hands the conversation to a human when it should not be answer
 |---|---|---|
 | API | `FastAPI 0.141` | OpenAPI docs generated from the Pydantic models, so `/docs` is always accurate rather than hand-maintained. Sync endpoints run in a threadpool, which suits blocking LLM calls. |
 | Orchestration | `LangGraph 1.2` | The conversation is a state machine with real branches (answer / clarify / refuse / escalate). A graph makes routing inspectable and gives suspend-resume for the human handoff via `interrupt()`. |
-| LLM plumbing | `LangChain 1.3` | `init_chat_model` talks to any OpenAI-compatible endpoint, so OpenAI and DeepSeek are one env var apart. Structured output gives typed intent classification. |
-| Embeddings | `all-MiniLM-L6-v2`, local | Free, deterministic, offline. Critically: DeepSeek has no embeddings endpoint, so keeping embeddings local means the retrieval layer does not change when the chat provider does. |
+| LLM plumbing | `LangChain 1.3` | `init_chat_model` talks to any OpenAI-compatible endpoint, so a self-hosted or gateway model is one env var away. Structured output gives typed intent classification. |
+| Embeddings | `all-MiniLM-L6-v2`, local | Free, deterministic, offline, and independent of the chat provider — the retrieval layer keeps working even against an endpoint with no embeddings route. |
 | Vector store | `FAISS` (default) or `Chroma` | See [§6](#6-the-vector-store--is-it-connected). Both behind one adapter; identical results. |
 | Keyword search | `rank-bm25` | Dense search misses exact tokens customers type: order IDs, `COD`, `AWB`, `Plus`. Hybrid catches both. |
 | Sentiment | `NLTK VADER` + domain layer | Deterministic and per-turn. VADER alone misreads support text, so a frustration layer sits on top. |
@@ -418,7 +418,7 @@ to the ticket instead of answered.
 Step-by-step walkthrough with expected output: **[../DOCKER.md](../DOCKER.md)**.
 
 ```bash
-cp .env.example .env          # optional: add OPENAI_API_KEY or DEEPSEEK_API_KEY
+cp .env.example .env          # optional: add OPENAI_API_KEY
 docker compose up --build     # http://localhost:8000
 ```
 
@@ -530,7 +530,7 @@ container would point at the Streamlit process itself.
 app/
 ├── main.py               FastAPI app, lifespan warm-up, serves the web UI
 ├── config.py             one Settings object — every provider difference lives here
-├── llm.py                provider factory: OpenAI / DeepSeek / offline
+├── llm.py                model factory: OpenAI / compatible endpoint / offline
 ├── db.py                 SQLAlchemy 2.0 models, WAL pragmas, session scope
 ├── auth.py               JWT + bcrypt
 ├── schemas.py            request/response contracts
@@ -554,9 +554,9 @@ app/
 
 ### The five patterns that carry the design
 
-1. **One provider seam.** `config.py` holds every provider difference — base URL, default
-   model, structured-output method, vector backend. Nothing else asks which provider is
-   active; it asks for a model.
+1. **One provider seam.** `config.py` holds every provider and model difference — base
+   URL, default model, structured-output method, whether the model is a reasoning model,
+   vector backend. Nothing else asks which provider is active; it asks for a model.
 2. **A deterministic fallback behind every LLM call.** Rule-based intent classification,
    extractive answers, templated escalation text. This is why 276 tests run with no
    network, and why a provider outage degrades fluency rather than grounding.

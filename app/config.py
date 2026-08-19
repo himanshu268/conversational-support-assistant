@@ -1,13 +1,15 @@
 """Central configuration.
 
-Everything provider-specific lives here so the rest of the codebase never asks
-"are we on OpenAI or DeepSeek?" - it just asks for a model.
+Everything provider- and model-specific lives here so the rest of the codebase never
+asks "which model are we on?" - it just asks for a model. That includes the awkward
+bits, like whether the configured model is a reasoning model that needs its own
+parameter handling.
 """
 from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -17,30 +19,54 @@ ROOT = Path(__file__).resolve().parents[1]
 # Shipped in .env.example so the project runs out of the box; refused in production.
 DEFAULT_JWT_SECRET = "change-me-in-production-please-32chars-min"
 
-Provider = Literal["openai", "deepseek", "offline"]
+Provider = Literal["openai", "offline"]
 VectorStore = Literal["faiss", "chroma"]
 EmbeddingBackend = Literal["local", "openai"]
 
-# DeepSeek ships an OpenAI-compatible REST surface, so one client class covers both.
 PROVIDER_DEFAULTS: dict[str, dict[str, str]] = {
     "openai": {
         "base_url": "https://api.openai.com/v1",
-        "chat_model": "gpt-4o-mini",
+        "chat_model": "gpt-5-mini",
         "structured_output_method": "json_schema",
     },
-    "deepseek": {
-        "base_url": "https://api.deepseek.com/v1",
-        "chat_model": "deepseek-chat",
-        # DeepSeek supports tool calling reliably; native json_schema is not guaranteed.
-        "structured_output_method": "function_calling",
-    },
 }
+
+# Models that are reasoning models unless told otherwise. They reject
+# `temperature` (only 1 is allowed) *unless* reasoning is explicitly switched off,
+# and langchain-openai silently drops the parameter rather than erroring - which
+# would quietly cost us the determinism the whole grounding story depends on.
+REASONING_MODEL_PREFIXES = ("gpt-5", "o1", "o3", "o4")
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=str(ROOT / ".env"), env_file_encoding="utf-8", extra="ignore"
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _explain_unknown_provider(cls, values: Any) -> Any:
+        """Turn a stale LLM_PROVIDER into a sentence rather than a literal_error.
+
+        DeepSeek used to be supported, so an existing .env can still name it. A raw
+        pydantic validation error at import time is a poor way to learn that.
+        """
+        if not isinstance(values, dict):
+            return values
+        provider = values.get("llm_provider") or values.get("LLM_PROVIDER")
+        allowed = ("openai", "offline")
+        if isinstance(provider, str) and provider.lower() not in allowed:
+            extra = (
+                " DeepSeek support was removed; it was an OpenAI-compatible endpoint, "
+                "so set LLM_PROVIDER=openai plus LLM_BASE_URL=https://api.deepseek.com/v1 "
+                "if you still want it."
+                if provider.lower() == "deepseek" else ""
+            )
+            raise ValueError(
+                f"LLM_PROVIDER={provider!r} is not supported. "
+                f"Use one of: {', '.join(allowed)}.{extra}"
+            )
+        return values
 
     # ---------------------------------------------------------------- app
     app_name: str = "ShopSphere Support Assistant"
@@ -54,19 +80,24 @@ class Settings(BaseSettings):
     # runs (and tests still pass) with no API key present.
     llm_provider: Provider = "openai"
     openai_api_key: str | None = None
-    deepseek_api_key: str | None = None
     llm_model: str | None = None          # overrides the provider default
     # Point at any OpenAI-compatible endpoint (self-hosted vLLM/Ollama, a gateway,
     # a proxy, or a local mock) without touching code.
     llm_base_url: str | None = None
     llm_temperature: float = 0.0          # grounded, deterministic answers
+    # "none" turns gpt-5's reasoning off, which is what makes temperature=0 apply.
+    # It is also the right setting for this task: grounded restatement of retrieved
+    # facts does not benefit from a reasoning budget, and paying for one makes every
+    # turn slower and more expensive. Raise it ("low"/"medium"/"high") only if you
+    # accept losing temperature control.
+    llm_reasoning_effort: str = "none"
     llm_max_tokens: int = 700
     llm_timeout: int = 45
     llm_max_retries: int = 3
 
     # ---------------------------------------------------------------- embeddings
-    # DeepSeek has no embeddings endpoint, so local sentence-transformers is the
-    # default and keeps the whole RAG path provider-independent.
+    # Local sentence-transformers by default: it keeps the whole RAG path independent
+    # of the chat provider, including endpoints with no embeddings route.
     embedding_backend: EmbeddingBackend = "local"
     local_embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     openai_embedding_model: str = "text-embedding-3-small"
@@ -170,9 +201,11 @@ class Settings(BaseSettings):
 
     @property
     def api_key(self) -> str | None:
-        return {"openai": self.openai_api_key, "deepseek": self.deepseek_api_key}.get(
-            self.llm_provider
-        )
+        return self.openai_api_key if self.llm_provider == "openai" else None
+
+    @property
+    def is_reasoning_model(self) -> bool:
+        return self.chat_model.lower().startswith(REASONING_MODEL_PREFIXES)
 
     @property
     def provider_defaults(self) -> dict[str, str]:
@@ -211,6 +244,13 @@ class Settings(BaseSettings):
                 else self.openai_embedding_model
             ),
             "temperature": self.llm_temperature,
+            # Only meaningful when a model is actually configured; offline mode
+            # reports None here for the same reason it reports no chat_model.
+            "reasoning_effort": (
+                self.llm_reasoning_effort
+                if self.llm_available and self.is_reasoning_model
+                else None
+            ),
             "llm_available": self.llm_available,
             "retrieval_top_k": self.retrieval_top_k,
             "relevance_threshold": self.relevance_threshold,

@@ -21,7 +21,6 @@ os.environ.update({
     "CHECKPOINT_DB_PATH": str(Path(_TMP) / "test-checkpoints.db"),
     "LLM_PROVIDER": "offline",          # deterministic: no network in tests
     "OPENAI_API_KEY": "",
-    "DEEPSEEK_API_KEY": "",
 })
 
 

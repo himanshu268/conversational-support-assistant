@@ -14,8 +14,8 @@ enforced in code and measured, not asked for in a prompt:
 **[docs/SAFETY.md](docs/SAFETY.md)**.
 
 Built with **FastAPI**, **LangChain 1.x**, **LangGraph 1.x**, **FAISS + BM25**,
-**sentence-transformers** and **SQLite**. Works with **OpenAI or DeepSeek** on a
-single environment variable, and still runs with no API key at all.
+**sentence-transformers** and **SQLite**. Runs on **OpenAI (`gpt-5-mini`)** — or any
+OpenAI-compatible endpoint via one env var — and still runs with no API key at all.
 
 > Assignment 103 — *Designing a Multi-Turn Conversational AI Assistant for
 > Customer Service Automation*. Requirement-by-requirement mapping:
@@ -45,21 +45,30 @@ Afterwards it starts in seconds.
 ### Add a provider
 
 Everything above works with no API key — the assistant falls back to extractive
-answers quoted from the knowledge base. For generated answers, put **one** key in
+answers quoted from the knowledge base. For generated answers, add your key to
 `.env`:
 
 ```bash
-# OpenAI
 LLM_PROVIDER=openai
 OPENAI_API_KEY=sk-...
-
-# or DeepSeek
-LLM_PROVIDER=deepseek
-DEEPSEEK_API_KEY=sk-...
+LLM_MODEL=gpt-5-mini
+LLM_REASONING_EFFORT=none      # keeps temperature=0 in force — see below
 ```
 
-Nothing else changes: same code path, same retrieval, same graph.
 Confirm with `curl localhost:8000/api/v1/health/provider`.
+
+Any OpenAI-compatible endpoint works through the same path — a self-hosted vLLM,
+Ollama, a gateway — by setting `LLM_BASE_URL` and `LLM_MODEL` and leaving the
+provider as `openai`.
+
+> **Why `LLM_REASONING_EFFORT=none`.** gpt-5 models accept only `temperature=1`
+> unless reasoning is switched off, and `langchain-openai` *silently drops* the
+> parameter rather than erroring — so `temperature=0` would quietly stop applying and
+> every answer would be sampled. Setting the effort explicitly keeps determinism in
+> force, and it is the right call for the task anyway: grounded restatement of
+> retrieved facts gains nothing from a reasoning budget and pays for it in latency and
+> tokens. Pinned by `tests/test_provider_config.py`, which fails if upstream ever
+> changes that behaviour.
 
 ### Other entry points
 
@@ -289,7 +298,8 @@ hiding the one chunk that answered a payment question.
   which KB chunks carry traffic, and a ranked knowledge-gap report
 
 **Platform**
-- OpenAI / DeepSeek / any OpenAI-compatible endpoint via one env var
+- OpenAI (`gpt-5-mini`) or any OpenAI-compatible endpoint via one env var, with
+  reasoning-model parameter handling so `temperature=0` actually applies
 - JWT auth with multi-user session ownership; anonymous chat still allowed
 - Mock customer-profile API, exposed over HTTP as well as in-process
 - Three frontends: web chat, Streamlit, terminal CLI
@@ -324,7 +334,7 @@ All six optional items from the brief are implemented:
 app/
 ├── main.py                  FastAPI app, lifespan warm-up, serves the web UI
 ├── config.py                one settings object; all provider differences live here
-├── llm.py                   provider factory: OpenAI / DeepSeek / offline
+├── llm.py                   model factory: OpenAI / compatible endpoint / offline
 ├── db.py                    SQLAlchemy 2.0 models (users, sessions, messages, feedback, tickets)
 ├── auth.py                  JWT + bcrypt
 ├── schemas.py               request/response contracts
@@ -444,7 +454,9 @@ Every setting is an environment variable with a working default; see
 
 | Variable | Default | Effect |
 |---|---|---|
-| `LLM_PROVIDER` | `openai` | `openai`, `deepseek`, or `offline` |
+| `LLM_PROVIDER` | `openai` | `openai` or `offline` |
+| `LLM_MODEL` | `gpt-5-mini` | any OpenAI chat model |
+| `LLM_REASONING_EFFORT` | `none` | `none` keeps `temperature=0` applying on gpt-5 models |
 | `LLM_BASE_URL` | — | point at any OpenAI-compatible endpoint (vLLM, Ollama, gateway) |
 | `EMBEDDING_BACKEND` | `local` | `local` (sentence-transformers) or `openai` |
 | `VECTOR_STORE` | `faiss` | `faiss` (embedded index) or `chroma` (a vector database) |
@@ -477,7 +489,7 @@ Every setting is an environment variable with a working default; see
 | 3 | 30–50 FAQs, raw **and** cleaned | 50 FAQs + 4 policies, both forms, test-enforced range |
 | 3 | Embeddings + vector search | sentence-transformers 384-dim + FAISS, plus BM25 keyword lookup |
 | 4 | Frontend | Three: web chat UI, Streamlit, terminal CLI |
-| 5 | API-based or open-source LLM | OpenAI / DeepSeek / any compatible endpoint, one env var |
+| 5 | API-based or open-source LLM | OpenAI `gpt-5-mini`, or any OpenAI-compatible endpoint via `LLM_BASE_URL` |
 | 5 | Deterministic, grounded prompts | temperature 0, 5 explicit grounding rules, numbered citable context, control-flow refusal |
 | 6 | Store queries and responses with timestamps | `message_logs`: every turn + intent, sentiment, sources, latency, tokens |
 | 6 | User feedback mechanism | Thumbs up/down + free text in all three UIs and the API |

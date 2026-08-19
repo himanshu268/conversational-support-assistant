@@ -104,17 +104,17 @@ docker compose down -v       # also delete the databases
 
 ### With an API key (generated answers instead of extractive ones)
 
-Put **one** of these in `.env`, then `docker compose up --build`:
+Add your key to `.env`, then `docker compose up --build`:
 
 ```bash
 LLM_PROVIDER=openai
 OPENAI_API_KEY=sk-...
+LLM_MODEL=gpt-5-mini
+LLM_REASONING_EFFORT=none      # keeps temperature=0 applying on gpt-5 models
 ```
 
-```bash
-LLM_PROVIDER=deepseek
-DEEPSEEK_API_KEY=sk-...
-```
+Any OpenAI-compatible endpoint works the same way — set `LLM_BASE_URL` and
+`LLM_MODEL`, leave the provider as `openai`.
 
 Check it took: `curl localhost:8000/api/v1/health/provider` should report
 `"reachable": true`.

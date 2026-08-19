@@ -13,9 +13,11 @@ env/
 .env
 .env.local
 
-# Secrets
+# Secrets — .env.bak catches hand-made backups, which contain real keys
 *.pem
 *.key
+.env.*
+!.env.example
 
 # Runtime state: rebuilt by scripts/build_index.py and created on first run
 storage/

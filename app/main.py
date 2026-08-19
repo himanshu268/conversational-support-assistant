@@ -62,7 +62,7 @@ async def lifespan(_app: FastAPI):
     if not settings.llm_available:
         logger.warning(
             "No LLM provider configured - running in offline extractive mode. "
-            "Set OPENAI_API_KEY or DEEPSEEK_API_KEY in .env for generated answers."
+            "Set OPENAI_API_KEY in .env for generated answers."
         )
     yield
 
@@ -76,7 +76,7 @@ app = FastAPI(
         "- Hybrid retrieval (FAISS dense + BM25 sparse) with an explicit grounding threshold\n"
         "- LangGraph state machine with SQLite checkpointing for per-session memory\n"
         "- Sentiment and frustration detection, and real human handoff via graph interrupt\n"
-        "- Works with OpenAI or DeepSeek; falls back to an extractive offline mode\n"
+        "- OpenAI (or any OpenAI-compatible endpoint); extractive offline fallback\n"
     ),
     lifespan=lifespan,
 )

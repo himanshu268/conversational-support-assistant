@@ -207,16 +207,19 @@ hybrid score it must not touch is left alone.
 
 ## Provider abstraction
 
-`LLM_PROVIDER` selects OpenAI or DeepSeek. DeepSeek exposes an OpenAI-compatible
-API, so both ride the same client via
-`init_chat_model(model_provider="openai", base_url=...)`; only the base URL,
-default model, and structured-output method differ (OpenAI does native
-`json_schema`, DeepSeek is safest on `function_calling`). `LLM_BASE_URL` points
-the same path at any other compatible endpoint — vLLM, Ollama, a gateway.
+`LLM_PROVIDER` is `openai` or `offline`. The default model is `gpt-5-mini`, and
+`LLM_BASE_URL` points the same code path at any other OpenAI-compatible endpoint —
+a self-hosted vLLM, Ollama, a gateway — without a code change.
 
-Embeddings are deliberately decoupled: local `sentence-transformers` by default,
-because DeepSeek has no embeddings endpoint and the retrieval layer should not
-change when the chat provider does.
+One provider-specific wrinkle worth knowing about: gpt-5 models accept only
+`temperature=1` unless reasoning is explicitly switched off, and `langchain-openai`
+*drops* the parameter rather than erroring. `LLM_REASONING_EFFORT=none` keeps
+`temperature=0` in force. `config.is_reasoning_model` decides when to send it, so a
+non-reasoning model never receives an unknown parameter.
+
+Embeddings are deliberately decoupled: local `sentence-transformers` by default, so
+the retrieval layer does not change when the chat provider does — including when the
+configured endpoint has no embeddings route at all.
 
 **Offline mode.** With no key configured the assistant still runs: rule-based
 intent classification, and extractive answers quoted verbatim from the knowledge

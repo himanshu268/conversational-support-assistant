@@ -1,8 +1,12 @@
-"""Provider-agnostic LLM factory: OpenAI, DeepSeek, or offline.
+"""LLM factory: OpenAI, any OpenAI-compatible endpoint, or offline.
 
 `init_chat_model(..., model_provider="openai", base_url=...)` is the LangChain 1.x
-way to talk to any OpenAI-compatible endpoint, which is exactly what DeepSeek is.
-Swapping providers is therefore a single env var, not a code change.
+way to reach any OpenAI-compatible endpoint, so `LLM_BASE_URL` points the same code
+path at a self-hosted vLLM, an Ollama server or a gateway without a code change.
+
+`offline` is a deterministic, retrieval-only mode used when no key is configured. It
+answers extractively from the knowledge base, which keeps the whole project runnable
+(and the test suite green) without network access.
 """
 from __future__ import annotations
 
@@ -28,32 +32,42 @@ def get_chat_model(temperature: float | None = None, max_tokens: int | None = No
     s: Settings = get_settings()
     if not s.llm_available:
         raise LLMUnavailableError(
-            "No LLM provider configured. Set OPENAI_API_KEY or DEEPSEEK_API_KEY "
-            "(and LLM_PROVIDER) in .env, or use the offline retrieval-only mode."
+            "No LLM provider configured. Set OPENAI_API_KEY in .env, or use the "
+            "offline retrieval-only mode."
         )
 
     from langchain.chat_models import init_chat_model
 
-    model = init_chat_model(
-        model=s.chat_model,
-        # DeepSeek is wire-compatible with OpenAI, so it rides the same client.
-        model_provider="openai",
-        base_url=s.base_url,
-        api_key=s.api_key,
-        temperature=s.llm_temperature if temperature is None else temperature,
-        max_tokens=max_tokens or s.llm_max_tokens,
-        timeout=s.llm_timeout,
-        max_retries=s.llm_max_retries,
-    )
-    logger.info("chat model ready provider=%s model=%s", s.llm_provider, s.chat_model)
+    kwargs: dict[str, Any] = {
+        "model": s.chat_model,
+        "model_provider": "openai",
+        "base_url": s.base_url,
+        "api_key": s.api_key,
+        "temperature": s.llm_temperature if temperature is None else temperature,
+        "max_tokens": max_tokens or s.llm_max_tokens,
+        "timeout": s.llm_timeout,
+        "max_retries": s.llm_max_retries,
+    }
+    if s.is_reasoning_model:
+        # Without this, langchain-openai *silently discards* temperature for a gpt-5
+        # model (only 1 is permitted) and every answer becomes sampled. Setting the
+        # effort explicitly is what keeps temperature=0 in force - verified, not
+        # assumed: see tests/test_provider_config.py.
+        kwargs["reasoning_effort"] = s.llm_reasoning_effort
+
+    model = init_chat_model(**kwargs)
+    logger.info("chat model ready provider=%s model=%s temperature=%s effort=%s",
+                s.llm_provider, s.chat_model,
+                getattr(model, "temperature", None),
+                getattr(model, "reasoning_effort", None))
     return model
 
 
 def get_structured_model(schema: type[T], *, temperature: float = 0.0):
     """Chat model that returns a validated Pydantic object.
 
-    The extraction method differs by provider (OpenAI does native json_schema,
-    DeepSeek is safest on function calling), so it comes from settings.
+    The extraction method comes from settings, so a compatible endpoint that lacks
+    native json_schema can be switched to function calling without touching callers.
     """
     s = get_settings()
     model = get_chat_model(temperature=temperature)
@@ -68,8 +82,9 @@ def get_structured_model(schema: type[T], *, temperature: float = 0.0):
 def get_embeddings():
     """Embeddings for the RAG index.
 
-    Local sentence-transformers by default: it costs nothing, is deterministic,
-    and works even when the chat provider (DeepSeek) has no embeddings endpoint.
+    Local sentence-transformers by default: it costs nothing, is deterministic, and
+    keeps retrieval independent of the chat provider - so pointing LLM_BASE_URL at an
+    endpoint with no embeddings route changes nothing here.
     """
     s = get_settings()
     if s.embedding_backend == "openai":
