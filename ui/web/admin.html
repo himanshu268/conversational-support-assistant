@@ -428,7 +428,7 @@ function wireToggles(root){
 
 const fmtBytes = (n) => n < 1024 ? n + " B" : (n / 1024).toFixed(0) + " KB";
 
-function reportWrite(what, r){
+function reportWrite(what, r, isRetirement = false){
   const chk = r.retrieval_check;
   const survived = r.still_answered_by;
   let msg = `${what}. Re-embedded in <code>${r.reindexed_ms} ms</code>, `
@@ -448,21 +448,29 @@ function reportWrite(what, r){
   // section too, the question keeps being answered — which reads as "the retirement did
   // nothing" unless we say so plainly.
   if(survived){
-    msg += survived.retired_chunk_excluded
-      ? `<br>That entry is no longer retrievable.`
-      : `<br><strong>Warning:</strong> that entry still appears in retrieval.`;
-    good = survived.retired_chunk_excluded;
-    if(survived.still_answered){
-      good = false;
-      const list = survived.by.map(b =>
-        `<li><code>${escapeHtml(b.chunk_id)}</code> — ${escapeHtml(b.citation)} (${b.score})</li>`
-      ).join("");
-      msg += `<br><strong>But the question is still answered</strong> by other indexed
-        content, so the assistant will keep replying to it:<ul class="chunklist">${list}</ul>
-        Retiring removes a chunk, not a fact — retire or edit these too if the information
-        itself should go.`;
-    }else{
-      msg += `<br>Nothing else in the index answers that question now.`;
+    const list = (survived.by || []).map(b =>
+      `<li><code>${escapeHtml(b.chunk_id)}</code> — ${escapeHtml(b.citation)}
+        <span style="opacity:.7">(score ${b.score}${b.last_updated ? ", updated " + escapeHtml(b.last_updated) : ""})</span></li>`
+    ).join("");
+
+    if(isRetirement){
+      msg += survived.retired_chunk_excluded
+        ? `<br>That entry is no longer retrievable.`
+        : `<br><strong>Warning:</strong> that entry still appears in retrieval.`;
+      good = survived.retired_chunk_excluded;
+      msg += survived.still_answered
+        ? `<br><strong>But the question is still answered</strong> by other indexed content,
+           so the assistant will keep replying to it:<ul class="chunklist">${list}</ul>
+           Retiring removes a chunk, not a fact — retire or edit these too if the
+           information itself should go.`
+        : `<br>Nothing else in the index answers that question now.`;
+      if(survived.still_answered) good = false;
+    }else if(survived.still_answered){
+      // The edit applied; the point is that it does not silence a duplicate.
+      msg += `<br><strong>Note:</strong> other indexed content also answers this question,
+        and your edit does not change it:<ul class="chunklist">${list}</ul>
+        The assistant prefers the most recently updated source, so your version wins — but
+        it will mention the discrepancy. Edit these too if they should agree.`;
     }
   }
   flash(msg, good);

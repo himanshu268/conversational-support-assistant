@@ -743,3 +743,82 @@ def test_adding_a_faq_also_invalidates_the_cache(client, admin):
         assert after["sources"] != before["sources"]
     finally:
         client.delete(f"{PREFIX}/kb/faqs/{created['entry']['id']}", headers=admin)
+
+
+# ────────────── an edit must win over the chunk it duplicates ──────────────
+
+def test_the_context_tells_the_model_when_each_source_was_updated(client, admin):
+    """Without this the model has only each document's own version string to go on, and
+    a FAQ edited today reads as "an older FAQ" beside a policy stamped v4.2."""
+    from app.rag.retriever import format_context, get_retriever
+
+    retriever = get_retriever()
+    block = format_context(retriever.retrieve("what is your return policy", top_k=4))
+    assert "updated=" in block
+
+
+def test_every_source_date_is_the_same_comparable_format(client):
+    """A FAQ carries an ISO date and the policy documents write theirs in prose. Asking
+    the model to compare two formats to decide which is newer is a way to get it wrong."""
+    import re
+
+    from app.rag.store import read_file_chunks
+
+    dated = [c for c in read_file_chunks() if c.last_updated]
+    assert dated
+    for chunk in dated:
+        assert re.fullmatch(r"20\d\d-\d{2}-\d{2}", chunk.last_updated), \
+            f"{chunk.chunk_id} has a non-ISO date: {chunk.last_updated!r}"
+
+
+def test_the_prompt_has_a_rule_for_two_sources_disagreeing(client):
+    from app.agent.prompts import build_system_prompt
+
+    prompt = build_system_prompt("ShopSphere", "Aria")
+    assert "prefer the one with the later" in prompt
+    assert "updated" in prompt
+    # And it must forbid the specific wrong move that was observed.
+    assert "never call a source" in prompt.lower()
+
+
+def test_editing_a_faq_reports_the_duplicate_it_does_not_silence(client, admin, cleanup):
+    """FAQ-009 and the returns policy both state the return window, so editing the FAQ
+    leaves the policy saying something else. The response names it."""
+    override = client.post(f"{PREFIX}/kb/faqs", headers=admin, json={
+        "question": "What is your return policy?",
+        "answer": ("Most items can be returned within 5 days of delivery. Electronics "
+                   "have a 1-day window."),
+        "category": "returns_refunds", "chunk_id": "FAQ-009",
+    }).json()
+    cleanup.append(override["entry"]["id"])
+
+    others = override["still_answered_by"]
+    assert others is not None, "an edit that duplicates a policy section must say so"
+    assert others["still_answered"] is True
+    assert any(b["chunk_id"].startswith("POL-RETURNS") for b in others["by"])
+    # The dates are reported too, since that is what decides which source wins.
+    assert all(b["last_updated"] for b in others["by"])
+
+
+def test_the_edited_answer_is_the_one_retrieved(client, admin, cleanup):
+    """The edit must actually reach the model's context, whatever it then says about the
+    conflict."""
+    override = client.post(f"{PREFIX}/kb/faqs", headers=admin, json={
+        "question": "What is your return policy?",
+        "answer": ("Most items can be returned within 5 days of delivery. Electronics "
+                   "have a 1-day window."),
+        "category": "returns_refunds", "chunk_id": "FAQ-009",
+    }).json()
+    cleanup.append(override["entry"]["id"])
+
+    from app.rag.retriever import get_retriever
+
+    retriever = get_retriever()
+    hit = next(r for r in retriever.retrieve("what is your return policy", top_k=6)
+               if r.chunk_id == "FAQ-009")
+    assert "5 days" in hit.text
+    assert "30 days" not in hit.text
+    # And the edited chunk is dated more recently than the policy it contradicts.
+    policy = next(r for r in retriever.retrieve("return window", top_k=6)
+                  if r.chunk_id.startswith("POL-RETURNS"))
+    assert hit.last_updated > policy.last_updated

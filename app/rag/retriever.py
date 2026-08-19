@@ -271,12 +271,21 @@ def get_retriever() -> HybridRetriever:
 
 
 def format_context(results: list[RetrievedChunk]) -> str:
-    """Numbered, citable context block - the only facts the LLM may use."""
+    """Numbered, citable context block - the only facts the LLM may use.
+
+    `updated` is included deliberately. Two chunks can state the same policy with
+    different numbers - a FAQ edited today and the policy section it duplicates - and
+    without a date the model has nothing to prefer but each document's own version
+    string, which made a freshly edited FAQ read as "an older FAQ". The date is the only
+    thing that actually distinguishes them.
+    """
     if not results:
         return "NO RELEVANT KNOWLEDGE BASE ENTRIES FOUND."
     blocks = []
     for i, r in enumerate(results, start=1):
+        updated = f" | updated={r.last_updated}" if r.last_updated else ""
         blocks.append(
-            f"[{i}] source_id={r.chunk_id} | {r.citation} | relevance={r.score:.2f}\n{r.text}"
+            f"[{i}] source_id={r.chunk_id} | {r.citation}{updated} "
+            f"| relevance={r.score:.2f}\n{r.text}"
         )
     return "\n\n".join(blocks)

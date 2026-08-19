@@ -52,8 +52,8 @@ def _retrieval_check(question: str) -> dict:
     }
 
 
-def _survivors(question: str, retired_chunk_id: str) -> dict:
-    """After retiring a chunk, what still answers the question it answered?
+def _others_answering(question: str, own_chunk_id: str) -> dict:
+    """What else answers this question, besides the chunk just written or retired?
 
     Retiring removes a chunk, not a fact. The same figure often appears in a policy
     section as well as a FAQ, so the question can keep being answered from the other
@@ -63,16 +63,16 @@ def _survivors(question: str, retired_chunk_id: str) -> dict:
     from app.rag.retriever import get_retriever
 
     retriever = get_retriever()
-    results = [r for r in retriever.retrieve(question, top_k=4)
-               if r.chunk_id != retired_chunk_id]
-    answering = [r for r in results if r.score >= settings.relevance_threshold]
+    top = retriever.retrieve(question, top_k=8)
+    others = [r for r in retriever.retrieve(question, top_k=4)
+              if r.chunk_id != own_chunk_id and r.score >= settings.relevance_threshold]
     return {
         "question": question,
-        "retired_chunk_excluded": retired_chunk_id not in
-                                  [r.chunk_id for r in retriever.retrieve(question, top_k=8)],
-        "still_answered": bool(answering),
-        "by": [{"chunk_id": r.chunk_id, "citation": r.citation, "score": r.score}
-               for r in answering],
+        "retired_chunk_excluded": own_chunk_id not in [r.chunk_id for r in top],
+        "still_answered": bool(others),
+        "by": [{"chunk_id": r.chunk_id, "citation": r.citation, "score": r.score,
+                "last_updated": r.last_updated}
+               for r in others],
     }
 
 
@@ -84,7 +84,13 @@ def _write_response(
     result = kb_admin.reindex()
     survivors = None
     if retired_chunk_id and check_question:
-        survivors = _survivors(check_question, retired_chunk_id)
+        survivors = _others_answering(check_question, retired_chunk_id)
+    elif entry is not None and check_question:
+        # Editing one chunk does not change another that states the same policy. An
+        # operator who edits a FAQ and sees the old figure still quoted has usually hit
+        # exactly this, so name the other sources rather than letting them find out in
+        # a demo.
+        survivors = _others_answering(check_question, entry.chunk_id)
     return FAQWriteResponse(
         entry=FAQOut.model_validate(entry) if entry is not None else None,
         deleted_chunk_id=deleted_chunk_id,

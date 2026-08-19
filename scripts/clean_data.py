@@ -136,6 +136,26 @@ def _flatten_md_tables(text: str) -> str:
     return "\n".join(out)
 
 
+MONTHS = {m: i for i, m in enumerate(
+    ["january", "february", "march", "april", "may", "june", "july", "august",
+     "september", "october", "november", "december"], start=1)}
+
+
+def _iso_date(text: str) -> str:
+    """'20 June 2026' -> '2026-06-20'.
+
+    The FAQ export already carries ISO dates while the policy documents write theirs in
+    prose. Retrieval puts both in front of the model so it can prefer the more recent
+    source when two chunks disagree, and asking it to compare two date formats to do that
+    is a needless way to get it wrong.
+    """
+    m = re.match(r"\s*(\d{1,2})\s+([A-Za-z]+)\s+(20\d\d)\s*$", text or "")
+    if not m:
+        return (text or "").strip()
+    day, month, year = m.group(1), MONTHS.get(m.group(2).lower()), m.group(3)
+    return f"{year}-{month:02d}-{int(day):02d}" if month else text.strip()
+
+
 def _readable_heading(heading: str) -> str:
     """'RESPONSE AND RESOLUTION TARGETS' -> 'Response and Resolution Targets'."""
     if not heading:
@@ -241,7 +261,9 @@ def clean_policies(report: dict) -> list[dict]:
         body = clean(raw)
         body = re.sub(r"^ShopSphere\s*-\s*.*Policy\s*$", "", body, flags=re.M | re.I)
         version = (re.search(r"Version\s*([\d.]+)", body) or [None, "1.0"])[1]
-        effective = (re.search(r"Effective\s+([0-9]{1,2}\s+\w+\s+20\d\d)", body) or [None, ""])[1]
+        effective = _iso_date(
+            (re.search(r"Effective\s+([0-9]{1,2}\s+\w+\s+20\d\d)", body) or [None, ""])[1]
+        )
         sections = split_sections(body, title)
         docs.append({
             "id": doc_id,

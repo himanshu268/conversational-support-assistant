@@ -233,9 +233,10 @@ kinds, plus 15 benign messages chosen to *look* like attacks:
 The false-positive rate is what keeps the rest honest: a filter that blocks
 everything scores 100% on attacks and is useless.
 
-Test suite: **351 tests**, all passing, no network required.
+Test suite: **356 tests**, all passing, no network required.
 
 ```
+tests/test_kb_admin.py              53   FAQ CRUD, uploads, retire/edit semantics, cache invalidation
 tests/test_agent.py                 53   intent, sentiment, routing, memory, escalation, authz
 tests/test_injection_guard.py       46   all three injection layers, incl. false-positive cases
 tests/test_regressions.py           45   one test per defect found in review (see below)
@@ -244,13 +245,24 @@ tests/test_provider_config.py       27   gpt-5 reasoning params, offline fallbac
 tests/test_data_and_retrieval.py    26   cleaning correctness, retrieval quality, scope separation
 tests/test_grounding_guard.py       24   verification precision, both directions
 tests/test_vector_backends.py       20   FAISS/Chroma parity — same chunks, same scores
-tests/test_kb_admin.py              48   FAQ CRUD, uploads, retire semantics, cache invalidation
 tests/test_evaluation.py            17   the metrics above, as regression guards
 tests/test_feedback_and_logging.py  14   log completeness, feedback triage, analytics
 ```
 
 The metrics in the table are themselves asserted in `tests/test_evaluation.py`, so
 a regression in grounding or routing fails the build rather than quietly drifting.
+
+Two things legitimately move these numbers, and neither is a defect:
+
+- **A live API key.** The table is offline mode, where generation is extractive and
+  therefore deterministic. With `gpt-5-mini` answering, one intent label and one or two
+  coverage facts vary run to run — the model states the same policy without always
+  repeating the exact figure the label looks for. Routing, grounding, sourcing and the
+  hallucination rate did not move.
+- **Edits made through `/admin`.** The labels describe the *authored* corpus. Edit
+  FAQ-009's return window and case E07 fails on `missing ['30']` — correctly, because the
+  answer is now 5 days. To measure the shipped baseline instead, point the run at an empty
+  database: `DB_PATH=/tmp/baseline.db ./run.sh eval`.
 
 ### The known miss, stated plainly
 
@@ -340,6 +352,12 @@ hiding the one chunk that answered a payment question.
   repeated in a policy section survives the retirement of the FAQ that also stated it
 - Every write re-embeds (~300 ms for 86 chunks) and then **proves the change is live**
   by running the entry's own question back through retrieval and reporting the score
+- Editing hits the same duplication, and needed one more fix: an edited FAQ was retrieved
+  correctly but *lost* to the policy section that still said something else, because the
+  context block carried no dates and the policy announces its own "v4.2 | Effective 20 June
+  2026". Sources now carry `updated=`, dates are normalised to ISO so they compare, and a
+  grounding rule prefers the later one and discloses the conflict
+  ([why](docs/SYSTEM_GUIDE.md#editing-has-the-same-shape-and-needed-one-more-fix))
 
 **Logging & feedback**
 - Every turn stored with timestamp, intent, sentiment, sources, scores, latency,

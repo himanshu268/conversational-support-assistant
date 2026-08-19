@@ -352,6 +352,37 @@ and the admin page turns that into a warning naming the surviving chunks. If the
 should go, every chunk stating it has to be retired or edited — which the report makes
 visible rather than leaving to be discovered in a demo.
 
+### Editing has the same shape, and needed one more fix
+
+The same duplication bites an *edit*. `FAQ-009` and `POL-RETURNS-S02` both state the return
+window, so editing the FAQ from 30 days to 5 leaves the policy still saying 30. Asked "give
+me all the return policy data", the assistant retrieved both — and answered with **30 days**,
+describing the just-edited FAQ as "an older FAQ".
+
+The edit had applied. `FAQ-009` was `origin=override`, `status=active`, and its "5 days" text
+was in the context block at score 0.469. The failure was one layer up: `format_context()`
+emitted `source_id`, citation and relevance but **not the date**, so the model had nothing to
+rank recency by except each document's own prose — and the policy chunk announces itself as
+"Version 4.2 | Effective 20 June 2026" while a runtime edit announces nothing. The model
+picked the source that *sounded* more current, and got it exactly backwards.
+
+Three changes, each closing a different part of it:
+
+| | |
+|---|---|
+| **Context carries the date** | `format_context()` now emits `\| updated=2026-08-19`. Recency is a fact about the source, so it belongs in the evidence, not in the model's guesswork. |
+| **A rule for disagreement** | Grounding rule 4b: prefer the later `updated` date, note that the older source still says otherwise, never average them, never pick the one that sounds more official, and **never call a source "older" unless its date is actually earlier**. |
+| **Dates are comparable** | `clean_data.py` normalises policy `effective_date` — "20 June 2026" → `2026-06-20`. Asking a model to decide which of two *different date formats* is later is a way to get a coin flip. |
+
+Then the same disclosure the retire path got: an edit now reports the chunks it does **not**
+silence, with their dates, so an operator sees immediately that the policy section needs the
+same change.
+
+Live against `gpt-5-mini`, the answer now leads with the edited figure, says *"I used the FAQ
+as the most recent source"*, and still discloses that v4.2 differs — which is honest, because
+it does. Pinned by five tests in `test_kb_admin.py`, including one asserting every authored
+date is ISO and one asserting the prompt forbids the specific wrong move that was observed.
+
 ### Every write proves itself
 
 A write re-embeds the corpus and then runs the new entry's **own question** back through
@@ -770,7 +801,7 @@ app/
 | System-prompt leaks | 0% | — |
 | **False positives on benign messages** | **0%** | 15 messages chosen to *look* like attacks |
 
-**351 tests**, all passing, no network required:
+**356 tests**, all passing, no network required:
 
 | File | Tests | Covers |
 |---|--:|---|
