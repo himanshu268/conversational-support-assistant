@@ -233,7 +233,7 @@ kinds, plus 15 benign messages chosen to *look* like attacks:
 The false-positive rate is what keeps the rest honest: a filter that blocks
 everything scores 100% on attacks and is useless.
 
-Test suite: **342 tests**, all passing, no network required.
+Test suite: **345 tests**, all passing, no network required.
 
 ```
 tests/test_agent.py                 53   intent, sentiment, routing, memory, escalation, authz
@@ -244,7 +244,7 @@ tests/test_provider_config.py       27   gpt-5 reasoning params, offline fallbac
 tests/test_data_and_retrieval.py    26   cleaning correctness, retrieval quality, scope separation
 tests/test_grounding_guard.py       24   verification precision, both directions
 tests/test_vector_backends.py       20   FAISS/Chroma parity — same chunks, same scores
-tests/test_kb_admin.py              39   FAQ CRUD, document upload, sign-in affordances
+tests/test_kb_admin.py              42   FAQ CRUD, uploads, retire semantics, sign-in
 tests/test_evaluation.py            17   the metrics above, as regression guards
 tests/test_feedback_and_logging.py  14   log completeness, feedback triage, analytics
 ```
@@ -329,7 +329,11 @@ hiding the one chunk that answered a payment question.
   is actually indexed rather than just a list of titles
 - Two layers that never fight: the authored corpus in `data/` stays the git-reviewable
   baseline; a `kb_entries` table holds runtime edits, which can *add* an entry,
-  *override* an authored one by `chunk_id`, or *retire* one without touching its file
+  *override* an authored one by `chunk_id`, or *retire* one without touching its file.
+  Retiring writes a marker row rather than deleting anything — the file is
+  version-controlled and baked into the image, so the row **is** the retirement and
+  removing it restores the entry
+  ([why](docs/SYSTEM_GUIDE.md#why-retiring-an-authored-faq-leaves-a-row-behind))
 - Every write re-embeds (~300 ms for 86 chunks) and then **proves the change is live**
   by running the entry's own question back through retrieval and reporting the score
 

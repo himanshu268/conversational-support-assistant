@@ -542,3 +542,68 @@ def test_a_wrong_password_is_distinguishable_from_a_missing_user(client):
     assert client.post(f"{PREFIX}/auth/register", json={
         "username": other, "email": f"{other}@example.com",
         "password": "Sup3rSecret!"}).status_code == 201
+
+
+# ────────────────────────── what "retire" actually means ──────────────────────────
+
+def test_retiring_leaves_a_row_because_the_row_IS_the_retirement(client, admin):
+    """The obvious question — "why wasn't it deleted?" — has a mechanical answer.
+
+    An authored FAQ lives in data/cleaned/knowledge_base.jsonl, which is version
+    controlled and baked into the container image. There is no row to delete, so
+    retiring writes a marker row that masks it during the merge. Delete that row and
+    the FAQ comes back, which is why the button says Un-retire rather than Delete.
+    """
+    from app.rag.store import read_file_chunks
+
+    chunk_id = "FAQ-033"
+    authored = {c.chunk_id for c in read_file_chunks()}
+    assert chunk_id in authored
+
+    body = client.post(f"{PREFIX}/kb/faqs/files/{chunk_id}/disable", headers=admin).json()
+    entry = body["entry"]
+    try:
+        # A row now exists, and it is a marker rather than content.
+        assert entry["status"] == "disabled"
+        assert entry["origin"] == "override"
+        # The authored text is untouched on disk...
+        assert chunk_id in {c.chunk_id for c in read_file_chunks()}
+        # ...but it is no longer in the index.
+        assert chunk_id not in [r["chunk_id"] for r in _search(client, "how much does Plus cost")["results"]]
+    finally:
+        restored = client.delete(f"{PREFIX}/kb/faqs/{entry['id']}", headers=admin).json()
+
+    # Deleting the marker restores the authored entry — the opposite of deleting a FAQ.
+    assert restored["deleted_chunk_id"] == chunk_id
+    assert chunk_id in [r["chunk_id"] for r in _search(client, "how much does Plus cost")["results"]]
+
+
+def test_a_runtime_entry_by_contrast_is_deleted_outright(client, admin, db):
+    """Nothing masks it, so there is nothing to restore — it is simply gone."""
+    from app.db import KBEntry
+
+    created = client.post(f"{PREFIX}/kb/faqs", headers=admin, json={
+        "question": "Do you gift wrap orders?",
+        "answer": "Gift wrapping is available at checkout for a flat fee of INR 79.",
+        "category": "payments_billing",
+    }).json()["entry"]
+
+    query = "do you gift wrap orders"
+    assert created["chunk_id"] in [r["chunk_id"] for r in _search(client, query)["results"]]
+
+    client.delete(f"{PREFIX}/kb/faqs/{created['id']}", headers=admin)
+    db.expire_all()
+    assert db.get(KBEntry, created["id"]) is None
+    # Assert the chunk is gone, not that the query stops matching anything: "gift" still
+    # hits the authored gift-card FAQ, so the query remains grounded on other content.
+    assert created["chunk_id"] not in [r["chunk_id"] for r in _search(client, query)["results"]]
+
+
+def test_the_ui_labels_the_action_by_what_it_does_not_by_the_verb(client):
+    """A retired row's button previously said "Delete" while restoring the entry."""
+    page = client.get("/admin").text
+    assert "Un-retire" in page
+    assert "Revert to authored" in page
+    assert "the text still exists in <code>data/</code>" in page
+    # And the authored-table confirm explains why a file entry cannot just be removed.
+    assert "version-controlled" in page and "baked into the image" in page

@@ -121,7 +121,11 @@
     <h2>What is indexed</h2>
     <div class="cards" id="stats"></div>
 
-    <h2>Runtime entries <span class="hint">— added, overridden or retired here</span></h2>
+    <h2>Runtime entries <span class="hint">— everything changed since the last deploy</span></h2>
+    <p class="hint" style="margin:-4px 0 10px">Rows here are either content (added or
+      replacing an authored entry) or a marker that retires one. A retired entry still
+      exists in <code>data/</code>, which is version-controlled — so retiring writes a
+      row that masks it, and removing that row brings it back.</p>
     <div class="tscroll"><table id="entries">
       <thead><tr><th>Question &amp; stored answer</th><th>Category</th><th>State</th><th></th></tr></thead>
       <tbody></tbody>
@@ -287,23 +291,41 @@ async function loadEntries(){
     body.innerHTML = `<tr><td colspan="5" class="empty">Nothing changed at runtime yet — the index is the authored corpus.</td></tr>`;
     return;
   }
-  body.innerHTML = rows.map(r => `
+  body.innerHTML = rows.map(r => {
+    // A retired row is not content — it is a marker that masks an authored FAQ the
+    // files still contain. Deleting it therefore RESTORES that FAQ, so calling the
+    // action "Delete" would describe the opposite of what happens.
+    const retired = r.status === "disabled";
+    const kind = retired ? "retires an authored entry"
+               : r.origin === "override" ? "replaces an authored entry"
+               : r.origin === "document" ? "from an uploaded document"
+               : "added here";
+    return `
     <tr>
-      <td class="q">${answerCell(r.question, r.answer,
-        (r.tags || []).map(t => ` <span class="tag">${escapeHtml(t)}</span>`).join(""))}</td>
+      <td class="q">${retired
+        ? `<strong>${escapeHtml(r.question)}</strong>`
+        : answerCell(r.question, r.answer,
+            (r.tags || []).map(t => ` <span class="tag">${escapeHtml(t)}</span>`).join(""))}
+        <p class="answer" style="border-color:transparent;padding-left:0">${
+          retired ? "retired — the text still exists in <code>data/</code>, it is just not indexed"
+                  : kind}</p></td>
       <td>${r.category.replace(/_/g, " ")}</td>
       <td>
-        <span class="tag ${r.status === "active" ? "ok" : "warn"}">${r.status}</span>
-        <span class="tag ${r.origin === "manual" ? "new" : ""}">${r.origin}</span>
+        <span class="tag ${retired ? "warn" : "ok"}">${retired ? "not indexed" : "indexed"}</span>
       </td>
       <td style="white-space:nowrap">
-        ${r.origin === "document" ? "" : `<button class="sm" data-edit="${r.id}">Edit</button>`}
-        <button class="sm danger" data-del="${r.id}">Delete</button>
+        ${retired || r.origin === "document" ? "" : `<button class="sm" data-edit="${r.id}">Edit</button>`}
+        <button class="sm ${retired ? "" : "danger"}" data-del="${r.id}"
+          data-restore="${retired || r.origin === "override" ? "1" : ""}"
+          data-chunk="${escapeHtml(r.chunk_id)}">${
+            retired ? "Un-retire" : r.origin === "override" ? "Revert to authored" : "Delete"
+          }</button>
       </td>
-    </tr>`).join("");
+    </tr>`;}).join("");
 
   body.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => startEdit(rows.find(r => r.id === b.dataset.edit)));
-  body.querySelectorAll("[data-del]").forEach(b => b.onclick = () => remove(b.dataset.del));
+  body.querySelectorAll("[data-del]").forEach(b => b.onclick = () =>
+    remove(b.dataset.del, b.dataset.restore === "1", b.dataset.chunk, b.textContent.trim()));
   wireToggles(body);
 }
 
@@ -331,7 +353,8 @@ function renderFiles(){
       <td>${r.category.replace(/_/g, " ")}</td>
       <td style="white-space:nowrap">
         <button class="sm" data-override="${escapeHtml(r.chunk_id)}">Edit</button>
-        ${r.disabled ? "" : `<button class="sm danger" data-disable="${escapeHtml(r.chunk_id)}">Retire</button>`}
+        ${r.disabled ? '<span class="tag warn">retired</span>'
+                      : `<button class="sm danger" data-disable="${escapeHtml(r.chunk_id)}">Retire</button>`}
       </td>
     </tr>`).join("");
   wireToggles(body);
@@ -469,17 +492,26 @@ $("faqForm").onsubmit = async (e) => {
   finally{ $("saveBtn").disabled = !token; }
 };
 
-async function remove(id){
-  if(!confirm("Delete this entry? If it overrides an authored FAQ, the original comes back.")) return;
+// One endpoint, three honest descriptions of what it does to this particular row.
+async function remove(id, restores, chunkId, label){
+  const question = restores
+    ? `${label} ${chunkId}? The authored version from data/ becomes active again.`
+    : "Delete this entry permanently? It is not in any file, so it cannot be recovered.";
+  if(!confirm(question)) return;
   try{
     const r = await api(`/kb/faqs/${id}`, {method:"DELETE"});
-    reportWrite(`Deleted <code>${escapeHtml(r.deleted_chunk_id)}</code>`, r);
+    reportWrite(restores
+      ? `Restored the authored <code>${escapeHtml(r.deleted_chunk_id)}</code>`
+      : `Deleted <code>${escapeHtml(r.deleted_chunk_id)}</code>`, r);
     await refresh();
-  }catch(err){ flash("Could not delete: " + escapeHtml(err.message), false); }
+  }catch(err){ flash("Could not apply that: " + escapeHtml(err.message), false); }
 }
 
 async function disableFile(chunkId){
-  if(!confirm(`Retire ${chunkId}? It stays in the files but leaves the index.`)) return;
+  if(!confirm(`Retire ${chunkId}?\n\nIt stays in data/ — which is version-controlled and `
+    + `baked into the image, so it cannot be deleted from there at runtime. Instead a `
+    + `marker row is written that removes it from the index. Un-retire it any time from `
+    + `Runtime entries.`)) return;
   try{
     const r = await api(`/kb/faqs/files/${encodeURIComponent(chunkId)}/disable`, {method:"POST"});
     reportWrite(`Retired <code>${escapeHtml(chunkId)}</code>`, r);

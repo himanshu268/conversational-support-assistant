@@ -289,6 +289,34 @@ stated here rather than discovered later:
 > "download original" and "re-chunk" action. It is a deliberate omission, not an
 > oversight — see [Recommendations](#15-recommendations).
 
+### Why retiring an authored FAQ leaves a row behind
+
+The natural question when you retire something and a row appears: why was it not just
+deleted? Because there is nothing to delete.
+
+An authored FAQ lives in `data/cleaned/knowledge_base.jsonl`, which is version-controlled
+and baked into the container image. Deleting from it at runtime would mean a web request
+rewriting a git-tracked file — losing the reviewable diff, and being reverted on the next
+container restart anyway. So retiring writes a **marker row** that removes the entry
+during the merge:
+
+| Action | What happens to the row | Effect on the index |
+|---|---|---|
+| Retire an authored FAQ | a `disabled` marker row is **created** | that chunk is excluded |
+| Un-retire it | the marker row is **deleted** | the authored chunk returns |
+| Delete a runtime FAQ (added here) | the row is **deleted** | the chunk is gone for good |
+| Revert an override | the override row is **deleted** | the authored version returns |
+
+So for an authored entry the row *is* the retirement, and deleting it is what brings the
+FAQ back. That made the UI actively misleading at first — the button said **Delete** while
+doing the opposite. It now reads **Un-retire** or **Revert to authored**, the state column
+says *not indexed* rather than *disabled*, and the row explains that the text still exists
+in `data/`. Pinned by `test_the_ui_labels_the_action_by_what_it_does_not_by_the_verb`.
+
+The trade-off is deliberate: a retirement is reversible and leaves an audit trail, and the
+authored corpus stays a clean diff. The cost is that `kb_entries` accumulates one row per
+retired entry — which is the point, not a leak.
+
 ### Every write proves itself
 
 A write re-embeds the corpus and then runs the new entry's **own question** back through
@@ -707,7 +735,7 @@ app/
 | System-prompt leaks | 0% | — |
 | **False positives on benign messages** | **0%** | 15 messages chosen to *look* like attacks |
 
-**342 tests**, all passing, no network required:
+**345 tests**, all passing, no network required:
 
 | File | Tests | Covers |
 |---|--:|---|
