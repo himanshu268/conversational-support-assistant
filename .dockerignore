@@ -12,8 +12,9 @@ __pycache__
 .DS_Store
 
 # Secrets and local state — the image must not contain these.
-.env
-.env.local
+# .env* rather than .env: hand-made backups (.env.bak) hold real keys too, and a
+# future `COPY . .` would otherwise pick them up.
+.env*
 storage/
 
 # Reports and scratch

@@ -612,8 +612,10 @@ Full walkthrough, including what to click and what to expect:
 **[DOCKER.md](DOCKER.md)**.
 
 ```bash
-docker compose up --build          # the whole demo: API + chat UI on :8000
+./docker-up.sh                     # build, start, wait for healthy, smoke-test
 ```
+
+Or by hand: `docker compose up --build`.
 
 That one command is enough. The web chat UI is served by the backend itself at `/`, so
 there is no separate frontend container. Optional extras:

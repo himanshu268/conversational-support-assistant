@@ -3,7 +3,7 @@ PY := .venv/bin/python
 PIP := .venv/bin/pip
 
 .PHONY: help setup data index api ui cli test eval seed demo clean reset check \
-        docker docker-run docker-test docker-eval docker-ui docker-chroma docker-down
+        docker docker-up docker-run docker-test docker-eval docker-ui docker-chroma docker-down
 
 help:
 	@echo "make setup   - create .venv and install dependencies"
@@ -18,7 +18,8 @@ help:
 	@echo "make check   - data + index + tests + eval, end to end"
 	@echo "make reset   - delete the local databases (keeps the index)"
 	@echo ""
-	@echo "make docker        - build the image"
+	@echo "make docker-up     - build, start and smoke-test in Docker (start here)"
+	@echo "make docker        - build the image only"
 	@echo "make docker-run    - run it on http://localhost:8000"
 	@echo "make docker-test   - run the test suite inside the image"
 	@echo "make docker-ui     - also run the Streamlit UI on :8501"
@@ -72,6 +73,9 @@ clean: reset
 
 docker:
 	docker build -t shopsphere-assistant .
+
+docker-up:
+	./docker-up.sh
 
 docker-run: docker
 	docker compose up

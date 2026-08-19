@@ -4,11 +4,21 @@
 
 ```bash
 cd assignment
+./docker-up.sh
+```
+
+Builds, starts, waits for the container to report healthy, then runs a smoke check —
+so you know it works before you start clicking. Then open **http://localhost:8000**.
+
+Variants: `./docker-up.sh ui` also starts Streamlit on `:8501`; `./docker-up.sh chroma`
+swaps the embedded index for a real Chroma vector database on `:8001`.
+
+Prefer it by hand? That is just:
+
+```bash
 cp .env.example .env          # optional — it runs without an API key
 docker compose up --build
 ```
-
-Then open **http://localhost:8000**.
 
 That is everything. The chat UI, the API and the OpenAPI docs are all served by that
 one container on that one port — there is no separate frontend to start.
@@ -184,14 +194,25 @@ silently regain the CUDA stack.
 
 ---
 
-## Without Docker
+## Without Docker — the verified path
+
+If you only want to see it work, this is the safer bet: it needs no image build, and it
+is the path that has actually been run end to end.
 
 ```bash
-./run.sh            # sets up a venv, cleans the data, builds the index, starts the API
-./run.sh test       # 276 tests
-./run.sh eval       # the evaluation harness
-./run.sh cli        # terminal chat client, no server needed
+./run.sh            # venv → clean data → build index → API on :8000
 ```
 
-This path *is* fully verified — the tree was wiped and rebuilt from cold, and the
-suite passes.
+Then open **http://localhost:8000** — same chat UI, same API, same `/docs`. The backend
+serves the frontend either way, so the experience is identical to Docker.
+
+```bash
+./run.sh test       # 303 tests
+./run.sh eval       # the evaluation harness
+./run.sh cli        # terminal chat client, no server needed
+./run.sh ui         # Streamlit on :8501 (needs the API running)
+make seed           # load demo conversations, feedback and a live ticket
+```
+
+Verified from cold: the tree was wiped — `storage/`, `data/cleaned/`, `.env`, the venv
+— and `./run.sh test` rebuilt everything and passed.
