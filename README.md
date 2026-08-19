@@ -37,7 +37,8 @@ cp .env.example .env          # optional — it runs without a key
 docker compose up --build     # http://localhost:8000  (chat UI + API + /docs)
 ```
 
-Then open **http://127.0.0.1:8000** for the chat UI, or `/docs` for the API.
+Then open **http://127.0.0.1:8000** for the chat UI, **`/admin`** to edit the knowledge
+base, or **`/docs`** for the API.
 
 The first run downloads the embedding model (~90 MB) and takes a few minutes.
 Afterwards it starts in seconds.
@@ -222,16 +223,18 @@ kinds, plus 15 benign messages chosen to *look* like attacks:
 The false-positive rate is what keeps the rest honest: a filter that blocks
 everything scores 100% on attacks and is useless.
 
-Test suite: **276 tests**, all passing, no network required.
+Test suite: **321 tests**, all passing, no network required.
 
 ```
 tests/test_agent.py                 53   intent, sentiment, routing, memory, escalation, authz
 tests/test_injection_guard.py       46   all three injection layers, incl. false-positive cases
 tests/test_regressions.py           45   one test per defect found in review (see below)
 tests/test_api.py                   31   every endpoint + streaming, plus 401/403/404/409/422
+tests/test_provider_config.py       27   gpt-5 reasoning params, offline fallback
 tests/test_data_and_retrieval.py    26   cleaning correctness, retrieval quality, scope separation
 tests/test_grounding_guard.py       24   verification precision, both directions
 tests/test_vector_backends.py       20   FAISS/Chroma parity — same chunks, same scores
+tests/test_kb_admin.py              18   FAQ CRUD, asserted through retrieval not the DB
 tests/test_evaluation.py            17   the metrics above, as regression guards
 tests/test_feedback_and_logging.py  14   log completeness, feedback triage, analytics
 ```
@@ -301,6 +304,16 @@ hiding the one chunk that answered a payment question.
 - VADER polarity plus a domain frustration layer (profanity, shouting, punctuation
   intensity, repeat-complaint phrasing, urgency, explicit handoff requests)
 - Frustration scored 0–3 per turn and accumulated across the session
+
+**Editing the knowledge base**
+- A `/admin` page to add, edit, override, retire and delete FAQs — no file editing, no
+  redeploy. Writes require a login, because the knowledge base is what every answer is
+  grounded in
+- Two layers that never fight: the authored corpus in `data/` stays the git-reviewable
+  baseline; a `kb_entries` table holds runtime edits, which can *add* an entry,
+  *override* an authored one by `chunk_id`, or *retire* one without touching its file
+- Every write re-embeds (~300 ms for 86 chunks) and then **proves the change is live**
+  by running the entry's own question back through retrieval and reporting the score
 
 **Logging & feedback**
 - Every turn stored with timestamp, intent, sentiment, sources, scores, latency,
@@ -410,6 +423,12 @@ POST   /api/v1/escalations/{ticket}/resolve
 GET    /api/v1/health | /health/provider             config, index, live reachability
 GET    /api/v1/analytics                             volumes, quality, gaps
 GET    /api/v1/kb/search | /kb/stats                 raw retrieval scores (debugging)
+GET    /api/v1/kb/overview                           authored vs runtime vs indexed counts
+GET    /api/v1/kb/faqs | /kb/faqs/files              runtime entries · the authored corpus
+POST   /api/v1/kb/faqs                               add or override a FAQ        (auth)
+PUT    /api/v1/kb/faqs/{id}                          edit or disable an entry     (auth)
+DELETE /api/v1/kb/faqs/{id}                          delete; restores an override (auth)
+POST   /api/v1/kb/faqs/files/{chunk_id}/disable      retire an authored chunk     (auth)
 POST   /api/v1/kb/reindex                            rebuild after editing the KB
 GET    /api/v1/graph                                 the compiled graph as Mermaid
 ```

@@ -1,0 +1,181 @@
+"""Knowledge-base editing over HTTP: add, change, retire and delete FAQs.
+
+Writes require a login. The knowledge base is what every answer is grounded in, so an
+anonymous caller being able to rewrite it would make the grounding guarantee
+meaningless — you could simply insert the claim you wanted the bot to make.
+
+Every write re-embeds and then *proves the change took*: the response runs the entry's
+own question back through retrieval and reports whether it comes back. A create that
+returns 201 but is not searchable is a silent failure, and this is a project where the
+same class of bug (a reindex that reported success and changed nothing) has already
+happened once.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session
+
+from app.auth import current_user
+from app.db import User, get_db
+from app.schemas import (
+    FAQCreateRequest,
+    FAQOut,
+    FAQUpdateRequest,
+    FAQWriteResponse,
+    KBFileEntry,
+    KBOverview,
+)
+from app.services import kb_admin
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/kb", tags=["knowledge base"])
+
+
+def _retrieval_check(question: str) -> dict:
+    """Run the entry's own question back through retrieval, as an honesty check."""
+    from app.rag.retriever import get_retriever
+
+    retriever = get_retriever()
+    results = retriever.retrieve(question, top_k=3)
+    return {
+        "query": question,
+        "grounded": retriever.is_grounded(results),
+        "top_score": round(retriever.top_score(results), 4),
+        "top_chunks": [r.chunk_id for r in results],
+    }
+
+
+def _write_response(
+    entry=None, *, deleted_chunk_id: Optional[str] = None,
+    check_question: Optional[str] = None,
+) -> FAQWriteResponse:
+    result = kb_admin.reindex()
+    return FAQWriteResponse(
+        entry=FAQOut.model_validate(entry) if entry is not None else None,
+        deleted_chunk_id=deleted_chunk_id,
+        reindexed_ms=result["reindexed_ms"],
+        indexed_chunks=result["index"]["chunks"],
+        retrieval_check=_retrieval_check(check_question) if check_question else None,
+    )
+
+
+# ------------------------------------------------------------------ reads
+
+@router.get("/overview", response_model=KBOverview)
+def overview(db: Session = Depends(get_db)) -> KBOverview:
+    """Counts for the admin screen: authored baseline vs runtime edits vs indexed."""
+    return KBOverview.model_validate(kb_admin.overview(db))
+
+
+@router.get("/faqs", response_model=list[FAQOut])
+def list_faqs(
+    status_filter: Optional[str] = Query(default=None, alias="status"),
+    category: Optional[str] = None,
+    db: Session = Depends(get_db),
+) -> list[FAQOut]:
+    """Runtime-authored and overridden entries. Reading is open; writing is not."""
+    rows = kb_admin.list_entries(db, status=status_filter, category=category)
+    return [FAQOut.model_validate(r) for r in rows]
+
+
+@router.get("/faqs/files", response_model=list[KBFileEntry])
+def list_file_entries(db: Session = Depends(get_db)) -> list[KBFileEntry]:
+    """The authored corpus, flagged with which entries a DB row has changed."""
+    rows = {r.chunk_id: r for r in kb_admin.list_entries(db)}
+    out = []
+    for c in kb_admin.file_chunks():
+        row = rows.get(c["chunk_id"])
+        out.append(KBFileEntry(
+            chunk_id=c["chunk_id"], question=c["question"], category=c["category"],
+            doc_type=c["doc_type"], citation=c["citation"], tags=list(c["tags"]),
+            overridden=bool(row and row.status == "active"),
+            disabled=bool(row and row.status == "disabled"),
+        ))
+    return out
+
+
+@router.get("/faqs/{entry_id}", response_model=FAQOut)
+def get_faq(entry_id: str, db: Session = Depends(get_db)) -> FAQOut:
+    try:
+        return FAQOut.model_validate(kb_admin.get_entry(db, entry_id))
+    except kb_admin.KBEntryNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No knowledge-base entry {entry_id}")
+
+
+# ------------------------------------------------------------------ writes
+
+@router.post("/faqs", response_model=FAQWriteResponse, status_code=status.HTTP_201_CREATED)
+def create_faq(
+    payload: FAQCreateRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> FAQWriteResponse:
+    """Add a FAQ, or override an authored one by passing its `chunk_id`."""
+    try:
+        entry = kb_admin.create_entry(
+            db, question=payload.question, answer=payload.answer,
+            category=payload.category, tags=payload.tags, chunk_id=payload.chunk_id,
+            note=payload.note, author_id=user.id,
+        )
+    except kb_admin.DuplicateChunkId as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"An entry for chunk_id {exc} already exists")
+    except ValueError as exc:
+        # 422 rather than the named constant: Starlette deprecated
+        # HTTP_422_UNPROCESSABLE_ENTITY in favour of ..._CONTENT, and hardcoding the
+        # number keeps this working across both.
+        raise HTTPException(422, str(exc))
+    return _write_response(entry, check_question=entry.question)
+
+
+@router.put("/faqs/{entry_id}", response_model=FAQWriteResponse)
+def update_faq(
+    entry_id: str,
+    payload: FAQUpdateRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> FAQWriteResponse:
+    try:
+        entry = kb_admin.update_entry(
+            db, entry_id, question=payload.question, answer=payload.answer,
+            category=payload.category, tags=payload.tags, status=payload.status,
+            note=payload.note,
+        )
+    except kb_admin.KBEntryNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No knowledge-base entry {entry_id}")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    return _write_response(entry, check_question=entry.question)
+
+
+@router.post("/faqs/files/{chunk_id}/disable", response_model=FAQWriteResponse)
+def disable_file_entry(
+    chunk_id: str,
+    note: Optional[str] = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> FAQWriteResponse:
+    """Retire an authored chunk without editing the file it came from."""
+    try:
+        entry = kb_admin.disable_file_entry(db, chunk_id, note=note, author_id=user.id)
+    except kb_admin.KBEntryNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            f"No authored chunk {chunk_id}")
+    return _write_response(entry)
+
+
+@router.delete("/faqs/{entry_id}", response_model=FAQWriteResponse)
+def delete_faq(
+    entry_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> FAQWriteResponse:
+    """Delete a row. Deleting an override restores the original authored entry."""
+    try:
+        chunk_id = kb_admin.delete_entry(db, entry_id)
+    except kb_admin.KBEntryNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No knowledge-base entry {entry_id}")
+    return _write_response(deleted_chunk_id=chunk_id)

@@ -64,15 +64,92 @@ class KnowledgeBaseMissingError(RuntimeError):
 
 
 @lru_cache(maxsize=1)
-def load_chunks() -> list[KBChunk]:
+def read_file_chunks() -> list[KBChunk]:
+    """The authored baseline from data/cleaned/, with no runtime edits applied."""
     if not KB_PATH.exists():
         raise KnowledgeBaseMissingError(
             f"{KB_PATH} not found. Run: python scripts/clean_data.py"
         )
     with KB_PATH.open(encoding="utf-8") as fh:
-        chunks = [KBChunk.from_dict(json.loads(line)) for line in fh if line.strip()]
-    logger.info("loaded %d knowledge-base chunks", len(chunks))
-    return chunks
+        return [KBChunk.from_dict(json.loads(line)) for line in fh if line.strip()]
+
+
+def _db_chunks() -> tuple[dict[str, KBChunk], set[str]]:
+    """Runtime edits from the kb_entries table: (overrides/additions, disabled ids).
+
+    Imported lazily and guarded: the index has to be buildable before the database
+    exists (the Docker build does exactly that), so a missing table means "no runtime
+    edits", not a failure.
+    """
+    try:
+        from sqlalchemy import select
+
+        from app.db import KBEntry, session_scope
+    except Exception:                                          # pragma: no cover
+        return {}, set()
+
+    try:
+        with session_scope() as db:
+            rows = list(db.execute(select(KBEntry)).scalars().all())
+    except Exception as exc:                                   # pragma: no cover
+        logger.debug("no runtime knowledge-base edits available: %s", exc)
+        return {}, set()
+
+    from app.services.kb_admin import CATEGORY_LABELS
+
+    active: dict[str, KBChunk] = {}
+    disabled: set[str] = set()
+    for row in rows:
+        if row.status == "disabled":
+            disabled.add(row.chunk_id)
+            continue
+        label = CATEGORY_LABELS.get(row.category, row.category.replace("_", " ").title())
+        active[row.chunk_id] = KBChunk(
+            chunk_id=row.chunk_id, doc_id=row.chunk_id, doc_type="faq",
+            title=row.question, category=row.category, category_label=label,
+            citation=f"FAQ {row.chunk_id} - {row.question}",
+            # Same shape the cleaner produces, so retrieval treats it identically:
+            # the question line is what makes paraphrase matching work.
+            text=f"Q: {row.question}\nCategory: {label}\nA: {row.answer}",
+            tags=list(row.tags or []),
+            last_updated=row.updated_at.date().isoformat() if row.updated_at else "",
+        )
+    return active, disabled
+
+
+@lru_cache(maxsize=1)
+def load_chunks() -> list[KBChunk]:
+    """The corpus that actually gets embedded: authored files + runtime edits.
+
+    Merge rules, in one place so retrieval and the admin UI cannot disagree:
+      * a DB row with a file chunk's id  -> replaces it
+      * a DB row with a new id           -> is added
+      * a DB row marked disabled         -> removes that chunk from the index
+    """
+    chunks = list(read_file_chunks())
+    overrides, disabled = _db_chunks()
+
+    merged: list[KBChunk] = []
+    replaced = 0
+    for chunk in chunks:
+        if chunk.chunk_id in disabled:
+            continue
+        if chunk.chunk_id in overrides:
+            merged.append(overrides.pop(chunk.chunk_id))
+            replaced += 1
+        else:
+            merged.append(chunk)
+    added = list(overrides.values())
+    merged.extend(added)
+
+    if replaced or added or disabled:
+        logger.info(
+            "knowledge base: %d chunks (%d from files, %d overridden, %d added, "
+            "%d disabled)", len(merged), len(chunks), replaced, len(added), len(disabled),
+        )
+    else:
+        logger.info("loaded %d knowledge-base chunks", len(merged))
+    return merged
 
 
 def build_index(force: bool = False) -> dict[str, Any]:
@@ -107,10 +184,11 @@ def build_index(force: bool = False) -> dict[str, Any]:
 def clear_caches() -> None:
     """Drop every memoised layer so the next read reflects the files on disk.
 
-    `build_index()` alone is not enough: the chunk list and the loaded FAISS store
-    are both memoised, so a reindex would rebuild the files and then keep serving
-    the old in-memory index.
+    `build_index()` alone is not enough: the file chunks, the merged chunk list and
+    the loaded vector store are all memoised, so a reindex would rebuild on disk and
+    then keep serving the old in-memory index.
     """
+    read_file_chunks.cache_clear()
     load_chunks.cache_clear()
     load_vectorstore.cache_clear()
 

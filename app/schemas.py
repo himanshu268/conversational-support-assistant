@@ -243,6 +243,78 @@ class ReviewUpdateRequest(BaseModel):
     reviewer_note: Optional[str] = Field(default=None, max_length=2000)
 
 
+# ------------------------------------------------------------------ knowledge base
+
+class FAQCreateRequest(BaseModel):
+    question: str = Field(min_length=8, max_length=300)
+    answer: str = Field(min_length=20, max_length=4000)
+    category: str = Field(description="one of the knowledge-base categories")
+    tags: list[str] = Field(default_factory=list, max_length=12)
+    # Supply an existing chunk_id to override an authored entry instead of adding one.
+    chunk_id: Optional[str] = Field(default=None, max_length=48)
+    note: Optional[str] = Field(default=None, max_length=500)
+
+
+class FAQUpdateRequest(BaseModel):
+    question: Optional[str] = Field(default=None, min_length=8, max_length=300)
+    answer: Optional[str] = Field(default=None, min_length=20, max_length=4000)
+    category: Optional[str] = None
+    tags: Optional[list[str]] = Field(default=None, max_length=12)
+    status: Optional[Literal["active", "disabled"]] = None
+    note: Optional[str] = Field(default=None, max_length=500)
+
+
+class FAQOut(BaseModel):
+    id: str
+    chunk_id: str
+    question: str
+    answer: str
+    category: str
+    tags: list[str] = Field(default_factory=list)
+    status: str
+    origin: str
+    note: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class FAQWriteResponse(BaseModel):
+    """The entry, plus proof that the change is actually searchable."""
+
+    entry: Optional[FAQOut] = None
+    deleted_chunk_id: Optional[str] = None
+    reindexed_ms: int
+    indexed_chunks: int
+    retrieval_check: Optional[dict[str, Any]] = Field(
+        default=None,
+        description="the new/updated entry's own question, run back through retrieval",
+    )
+
+
+class KBFileEntry(BaseModel):
+    chunk_id: str
+    question: str
+    category: str
+    doc_type: str
+    citation: str
+    tags: list[str] = Field(default_factory=list)
+    overridden: bool = False
+    disabled: bool = False
+
+
+class KBOverview(BaseModel):
+    file_entries: int
+    file_faqs: int
+    file_policy_sections: int
+    manual_entries: int
+    overrides: int
+    disabled: int
+    indexed_chunks: int
+    categories: list[str]
+
+
 # ------------------------------------------------------------------ admin
 
 class HealthResponse(BaseModel):

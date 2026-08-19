@@ -1,0 +1,273 @@
+"""Knowledge-base editing: create, update, disable and delete FAQs at runtime.
+
+The knowledge base has two layers, and keeping them separate is the whole design:
+
+* **Authored baseline** - `data/raw/` cleaned into `data/cleaned/knowledge_base.jsonl`,
+  committed to git and reviewable as a diff.
+* **Runtime edits** - the `kb_entries` table, which adds new entries, overrides
+  file-based ones by `chunk_id`, or disables them.
+
+A write here re-embeds the corpus, because a knowledge base you cannot search is not a
+knowledge base. At 86 chunks a full rebuild takes about two seconds, which is why it is
+synchronous and unconditional rather than a queued job - see `reindex()` for what would
+change at a corpus size where that stops being true.
+"""
+from __future__ import annotations
+
+import logging
+import re
+import time
+from typing import Any, Optional
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db import KBEntry, new_id
+from app.services.mock_crm import _iso  # noqa: F401  (kept for date helpers parity)
+
+logger = logging.getLogger(__name__)
+
+# Mirrors the categories in the authored corpus; an entry outside them would never be
+# reachable by the intent-to-category boost.
+CATEGORIES: tuple[str, ...] = (
+    "order_tracking", "returns_refunds", "shipping", "technical_support",
+    "subscription_pricing", "payments_billing", "account_security",
+)
+
+CATEGORY_LABELS = {
+    "order_tracking": "Order Tracking & Delivery Status",
+    "returns_refunds": "Returns, Refunds & Cancellation",
+    "shipping": "Shipping & Delivery",
+    "technical_support": "Technical Support",
+    "subscription_pricing": "Subscription & Pricing",
+    "payments_billing": "Payments & Billing",
+    "account_security": "Account & Security",
+}
+
+
+class KBEntryNotFound(LookupError):
+    pass
+
+
+class DuplicateChunkId(ValueError):
+    pass
+
+
+def _slug(question: str) -> str:
+    words = re.findall(r"[a-z0-9]+", (question or "").lower())[:4]
+    return "-".join(words) or "entry"
+
+
+def next_chunk_id(db: Session, question: str) -> str:
+    """A readable, stable id: KB-how-do-i-track. Suffixed if it collides."""
+    base = f"KB-{_slug(question)}"[:40]
+    existing = {
+        row for (row,) in db.execute(
+            select(KBEntry.chunk_id).where(KBEntry.chunk_id.like(f"{base}%"))
+        ).all()
+    }
+    if base not in existing:
+        return base
+    for n in range(2, 100):
+        candidate = f"{base}-{n}"
+        if candidate not in existing:
+            return candidate
+    return f"KB-{new_id('x').split('_')[1]}"
+
+
+# ------------------------------------------------------------------ reads
+
+def list_entries(
+    db: Session, *, status: Optional[str] = None, category: Optional[str] = None
+) -> list[KBEntry]:
+    stmt = select(KBEntry).order_by(KBEntry.updated_at.desc())
+    if status:
+        stmt = stmt.where(KBEntry.status == status)
+    if category:
+        stmt = stmt.where(KBEntry.category == category)
+    return list(db.execute(stmt).scalars().all())
+
+
+def get_entry(db: Session, entry_id: str) -> KBEntry:
+    row = db.get(KBEntry, entry_id)
+    if row is None:
+        row = db.execute(
+            select(KBEntry).where(KBEntry.chunk_id == entry_id)
+        ).scalar_one_or_none()
+    if row is None:
+        raise KBEntryNotFound(entry_id)
+    return row
+
+
+def file_chunks() -> list[dict[str, Any]]:
+    """The authored baseline, as plain dicts, without DB overrides applied."""
+    from app.rag.store import read_file_chunks
+
+    return [
+        {
+            "chunk_id": c.chunk_id, "question": c.title, "category": c.category,
+            "category_label": c.category_label, "doc_type": c.doc_type,
+            "citation": c.citation, "tags": c.tags, "text": c.text,
+        }
+        for c in read_file_chunks()
+    ]
+
+
+def overview(db: Session) -> dict[str, Any]:
+    """What the admin screen needs in one call."""
+    from app.rag.store import load_chunks
+
+    rows = list_entries(db)
+    files = file_chunks()
+    effective = load_chunks()
+    return {
+        "file_entries": len(files),
+        "file_faqs": sum(1 for c in files if c["doc_type"] == "faq"),
+        "file_policy_sections": sum(1 for c in files if c["doc_type"] == "policy"),
+        "manual_entries": sum(1 for r in rows if r.origin == "manual"),
+        "overrides": sum(1 for r in rows if r.origin == "override"),
+        "disabled": sum(1 for r in rows if r.status == "disabled"),
+        "indexed_chunks": len(effective),
+        "categories": list(CATEGORIES),
+    }
+
+
+# ------------------------------------------------------------------ writes
+
+def create_entry(
+    db: Session,
+    *,
+    question: str,
+    answer: str,
+    category: str,
+    tags: Optional[list[str]] = None,
+    chunk_id: Optional[str] = None,
+    note: Optional[str] = None,
+    author_id: Optional[str] = None,
+) -> KBEntry:
+    """Add a new FAQ, or override a file-based one by supplying its chunk_id."""
+    if category not in CATEGORIES:
+        raise ValueError(f"category must be one of {', '.join(CATEGORIES)}")
+
+    file_ids = {c["chunk_id"] for c in file_chunks()}
+    if chunk_id:
+        if db.execute(
+            select(KBEntry.id).where(KBEntry.chunk_id == chunk_id)
+        ).first() is not None:
+            raise DuplicateChunkId(chunk_id)
+        origin = "override" if chunk_id in file_ids else "manual"
+    else:
+        chunk_id = next_chunk_id(db, question)
+        origin = "manual"
+
+    row = KBEntry(
+        chunk_id=chunk_id, question=question.strip(), answer=answer.strip(),
+        category=category, tags=sorted({t.strip().lower() for t in (tags or []) if t.strip()}),
+        status="active", origin=origin, note=note, author_id=author_id,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    logger.info("kb entry created chunk_id=%s origin=%s", row.chunk_id, row.origin)
+    return row
+
+
+def update_entry(
+    db: Session,
+    entry_id: str,
+    *,
+    question: Optional[str] = None,
+    answer: Optional[str] = None,
+    category: Optional[str] = None,
+    tags: Optional[list[str]] = None,
+    status: Optional[str] = None,
+    note: Optional[str] = None,
+) -> KBEntry:
+    row = get_entry(db, entry_id)
+    if category is not None:
+        if category not in CATEGORIES:
+            raise ValueError(f"category must be one of {', '.join(CATEGORIES)}")
+        row.category = category
+    if question is not None:
+        row.question = question.strip()
+    if answer is not None:
+        row.answer = answer.strip()
+    if tags is not None:
+        row.tags = sorted({t.strip().lower() for t in tags if t.strip()})
+    if status is not None:
+        if status not in {"active", "disabled"}:
+            raise ValueError("status must be active or disabled")
+        row.status = status
+    if note is not None:
+        row.note = note
+    db.commit()
+    db.refresh(row)
+    logger.info("kb entry updated chunk_id=%s status=%s", row.chunk_id, row.status)
+    return row
+
+
+def disable_file_entry(
+    db: Session, chunk_id: str, *, note: Optional[str] = None,
+    author_id: Optional[str] = None,
+) -> KBEntry:
+    """Retire an authored chunk without editing the file it came from."""
+    files = {c["chunk_id"]: c for c in file_chunks()}
+    if chunk_id not in files:
+        raise KBEntryNotFound(chunk_id)
+    existing = db.execute(
+        select(KBEntry).where(KBEntry.chunk_id == chunk_id)
+    ).scalar_one_or_none()
+    if existing is not None:
+        existing.status = "disabled"
+        db.commit()
+        db.refresh(existing)
+        return existing
+
+    source = files[chunk_id]
+    row = KBEntry(
+        chunk_id=chunk_id, question=source["question"],
+        answer=source["text"], category=source["category"],
+        tags=list(source["tags"]), status="disabled", origin="override",
+        note=note or "disabled from the admin UI", author_id=author_id,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def delete_entry(db: Session, entry_id: str) -> str:
+    """Remove a row. For an override this restores the original file entry."""
+    row = get_entry(db, entry_id)
+    chunk_id, origin = row.chunk_id, row.origin
+    db.delete(row)
+    db.commit()
+    logger.info("kb entry deleted chunk_id=%s (origin=%s)", chunk_id, origin)
+    return chunk_id
+
+
+# ------------------------------------------------------------------ embedding
+
+def reindex() -> dict[str, Any]:
+    """Re-embed the merged corpus and reopen the vector store.
+
+    Deliberately synchronous and total. At this size a full rebuild is ~2 s, and doing
+    it inline means an edit is searchable by the time the HTTP call returns - no queue,
+    no "eventually consistent knowledge base" to reason about.
+
+    At a corpus where that stops holding, the change is to upsert just the touched
+    chunk: both backends support it (`FAISS.add_documents`, Chroma `upsert`), and the
+    adapter in app/rag/vector_store.py is where it would go.
+    """
+    from app.rag.retriever import get_retriever
+    from app.rag.store import build_index, clear_caches
+
+    started = time.perf_counter()
+    clear_caches()
+    manifest = build_index(force=True)
+    clear_caches()
+    get_retriever.cache_clear()
+    stats = get_retriever().stats()
+    elapsed = int((time.perf_counter() - started) * 1000)
+    logger.info("reindexed in %d ms: %s chunks", elapsed, stats.get("chunks"))
+    return {"reindexed_ms": elapsed, "manifest": manifest, "index": stats}

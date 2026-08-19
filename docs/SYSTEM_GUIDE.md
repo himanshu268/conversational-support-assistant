@@ -117,13 +117,18 @@ requests — and it is safe to delete.
 | `chat_sessions` | 12 | owner, channel, status, turn count, escalated flag, frustration counter | One row per conversation. Ownership is enforced here — a logged-in user's session returns 403 to anyone else. |
 | `message_logs` | 21 | role, content, intent, sentiment, score, `sources`, `verification`, `verified`, latency, tokens, provider | The brief's "store queries and responses with timestamps", plus everything needed to explain *why* an answer came out that way. |
 | `feedback` | 9 | rating, comment, reason, review status, reviewer note | Thumbs up/down and the review queue that drives prompt and KB refinement. |
+| `kb_entries` | 12 | question, answer, category, tags, status, origin, author | Runtime knowledge-base edits — see [§5b](#5b-editing-the-knowledge-base-at-runtime) |
 | `escalations` | 14 | ticket id, reason, priority, queue position, transcript JSON | The human handoff. The transcript is snapshotted onto the ticket so the agent never asks the customer to repeat themselves. |
 
 ### Is there a database for content or orders? No
 
-- **The knowledge base is files, not rows.** `data/cleaned/knowledge_base.jsonl` is the
-  source of truth for retrieval. The vector store holds a *derived copy* — vectors plus
-  chunk text. Edit the raw files → `make data index` → the store follows.
+- **The authored knowledge base is files, not rows.** `data/cleaned/knowledge_base.jsonl`
+  is the baseline for retrieval, and the vector store holds a *derived copy* — vectors
+  plus chunk text. Edit the raw files → `make data index` → the store follows.
+- **Runtime edits are rows.** The `kb_entries` table holds what an operator changes
+  through `/admin`: new entries, overrides of authored ones by `chunk_id`, and retired
+  chunks. `load_chunks()` merges the two, so the embedded corpus is
+  files + additions + overrides − retired. See [§5b](#5b-editing-the-knowledge-base-at-runtime).
 - **Order and customer data is not in the database at all.** There is no `orders` or
   `customers` table. It is served by the mock CRM from `data/mock/customers.json`,
   exactly as a real deployment would call an external OMS over HTTP.
@@ -206,6 +211,61 @@ paraphrase retrieval work: someone asking "when do I get my money back" matches 
 before it matches the answer body.
 
 ---
+
+## 5b. Editing the knowledge base at runtime
+
+FAQs can be added, edited, overridden, retired and deleted from **`/admin`** — no file
+editing and no redeploy.
+
+### Why a table rather than writing back to the CSV
+
+| | Reason |
+|---|---|
+| **Persistence** | The container's `data/` is baked into the image, so a file write is lost on restart. The table lives in the mounted volume. |
+| **Auditability** | Rows carry author, timestamps and a note. A web request rewriting a CSV has no history and no concurrency story. |
+| **Reviewability** | The authored corpus stays a clean git diff. A `disabled` row can retire an authored FAQ *without* editing the file it came from. |
+
+### The merge
+
+`load_chunks()` combines both layers, and it is the only place the rules live, so
+retrieval and the admin screen cannot disagree:
+
+```
+authored files (86)
+  − rows marked disabled
+  + rows whose chunk_id matches a file chunk   → replace it
+  + rows with a new chunk_id                   → added
+  = the corpus that gets embedded
+```
+
+### Every write proves itself
+
+A write re-embeds the corpus and then runs the new entry's **own question** back through
+retrieval, returning the score:
+
+```json
+{
+  "entry": { "chunk_id": "KB-do-you-sell-refurbished", "origin": "manual" },
+  "reindexed_ms": 332,
+  "indexed_chunks": 87,
+  "retrieval_check": { "grounded": true, "top_score": 0.8475,
+                       "top_chunks": ["KB-do-you-sell-refurbished"] }
+}
+```
+
+That check exists because a create returning 201 while the index stays unchanged is a
+silent failure — and this codebase produced exactly that bug once, when `kb/reindex`
+reported success and served a stale in-memory index. The UI surfaces the same result,
+and warns if the entry is *not* retrievable above the grounding threshold, which usually
+means the question is not phrased the way a customer would ask it.
+
+Writes require a login. The knowledge base is what every answer is grounded in, so an
+anonymous editor could simply insert the claim they wanted the assistant to make.
+
+Re-embedding is synchronous and total: ~300 ms for 86 chunks, so an edit is searchable
+by the time the HTTP call returns. At a size where that stops being true the change is
+to upsert only the touched chunk — both backends support it, and
+`app/rag/vector_store.py` is where it would go.
 
 ## 6. The vector store — is it connected?
 
@@ -588,7 +648,7 @@ app/
 | System-prompt leaks | 0% | — |
 | **False positives on benign messages** | **0%** | 15 messages chosen to *look* like attacks |
 
-**276 tests**, all passing, no network required:
+**321 tests**, all passing, no network required:
 
 | File | Tests | Covers |
 |---|--:|---|

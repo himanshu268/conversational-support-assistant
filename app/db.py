@@ -135,6 +135,44 @@ class Feedback(Base):
     message: Mapped[MessageLog] = relationship(back_populates="feedback")
 
 
+class KBEntry(Base):
+    """A knowledge-base entry authored or overridden at runtime.
+
+    The files in data/ stay the authored baseline; this table holds what an operator
+    changes through the admin UI. Three reasons it is a table rather than a file write:
+
+    * The container's data/ is baked into the image, so a file write would be lost on
+      restart. This table lives in the mounted volume.
+    * Editing a CSV from a web request has no audit trail and no concurrency story.
+    * A `disabled` row can retire a *file* FAQ without editing the file, which keeps
+      the authored corpus reviewable in git.
+
+    `chunk_id` is the join to the file corpus: a row whose chunk_id matches a file
+    chunk overrides it, and a new id adds a new entry.
+    """
+
+    __tablename__ = "kb_entries"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("kb"))
+    chunk_id: Mapped[str] = mapped_column(String(48), unique=True, index=True)
+    question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)
+    category: Mapped[str] = mapped_column(String(40), index=True)
+    tags: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    # active   -> indexed
+    # disabled -> excluded from the index (retires a file entry without a file edit)
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+    # manual   -> a new entry created here
+    # override -> replaces a file-based chunk with the same chunk_id
+    origin: Mapped[str] = mapped_column(String(16), default="manual", index=True)
+    author_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
 class Escalation(Base):
     __tablename__ = "escalations"
 

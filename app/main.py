@@ -20,6 +20,7 @@ from app.api import (
     routes_chat,
     routes_crm,
     routes_feedback,
+    routes_kb,
     routes_stream,
 )
 from app.config import get_settings
@@ -104,6 +105,7 @@ app.include_router(routes_chat.router, prefix=API_PREFIX)
 app.include_router(routes_stream.router, prefix=API_PREFIX)
 app.include_router(routes_feedback.router, prefix=API_PREFIX)
 app.include_router(routes_crm.router, prefix=API_PREFIX)
+app.include_router(routes_kb.router, prefix=API_PREFIX)
 app.include_router(routes_admin.router, prefix=API_PREFIX)
 
 
@@ -113,6 +115,15 @@ def root():
     index = WEB_DIR / "index.html"
     if index.exists():
         return FileResponse(index)
+    return RedirectResponse("/docs")
+
+
+@app.get("/admin", include_in_schema=False)
+def admin_ui():
+    """The knowledge-base editor. Reads are open; every write needs a login."""
+    page = WEB_DIR / "admin.html"
+    if page.exists():
+        return FileResponse(page)
     return RedirectResponse("/docs")
 
 

@@ -20,6 +20,11 @@
         border:1px solid var(--line);color:var(--muted);white-space:nowrap}
   .pill.on{color:var(--ok);border-color:#20563c}
   .pill.off{color:var(--warn);border-color:#5b4520}
+  button.pill{font:inherit;font-size:11px;cursor:pointer}
+  a.pill{text-decoration:none}
+  a.pill:hover{border-color:var(--accent);color:var(--text)}
+  button.pill[hidden]{display:none}
+  button.pill:hover{border-color:var(--warn)}
   .spacer{flex:1}
   main{flex:1;display:flex;min-height:0}
   #chat{flex:1;display:flex;flex-direction:column;min-width:0}
@@ -56,12 +61,26 @@
   button.primary:disabled{opacity:.5;cursor:default}
   aside{width:310px;border-left:1px solid var(--line);background:var(--panel);overflow-y:auto;
         padding:16px;display:flex;flex-direction:column;gap:14px}
+  /* Flex items shrink by default, so once the sidebar overflowed the textarea was
+     squeezed to a sliver. Nothing in here should be compressed to fit. */
+  aside > *{flex:0 0 auto}
   aside h2{font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin:0}
   select,aside input,aside textarea{width:100%;background:var(--panel2);border:1px solid var(--line);
         color:var(--text);border-radius:8px;padding:8px;font:inherit;font-size:13px}
+  aside textarea{min-height:76px;resize:vertical;line-height:1.45}
+  select:focus,aside input:focus,aside textarea:focus{outline:none;border-color:var(--accent)}
   aside button{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);
         border-radius:8px;padding:8px;cursor:pointer;font-size:13px}
-  aside button:hover{border-color:var(--accent)}
+  aside button:hover:not(:disabled){border-color:var(--accent)}
+  aside button:disabled{opacity:.45;cursor:not-allowed}
+  /* The takeover panel is only usable once the bot has escalated, so say so. */
+  #agentPanel{display:flex;flex-direction:column;gap:10px;padding:12px;
+              border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+  #agentPanel.armed{border-color:var(--ok);background:#10201a}
+  #agentPanel .state{font-size:11px;color:var(--muted);display:flex;align-items:center;gap:6px}
+  #agentPanel.armed .state{color:var(--ok)}
+  #agentPanel .dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex:0 0 auto}
+  #agentPanel.armed .dot{background:var(--ok)}
   .card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:11px;font-size:12px}
   .card div{display:flex;justify-content:space-between;gap:8px;padding:2px 0}
   .card span:last-child{color:var(--muted)}
@@ -80,7 +99,8 @@
   <span class="pill" id="p-kb">kb …</span>
   <span class="pill" id="p-session">no session</span>
   <span class="spacer"></span>
-  <span class="pill" id="p-esc"></span>
+  <a class="pill" href="/admin" title="Add, edit or retire FAQs">manage knowledge base →</a>
+  <button class="pill" id="p-esc" type="button" hidden></button>
 </header>
 
 <main>
@@ -97,24 +117,28 @@
     <select id="customer"><option value="">Anonymous (no profile)</option></select>
     <div class="card" id="profile"><div><span>No profile selected</span><span></span></div></div>
 
-    <h2>Try these</h2>
-    <div class="chips" id="samples"></div>
-
     <h2>Session</h2>
     <div class="card" id="stats"></div>
     <button id="reset" type="button">Start new session</button>
 
     <h2>Human agent takeover</h2>
-    <p class="hint">When the bot escalates, the graph suspends at <code>await_human</code>. Reply here as the agent to resume it.</p>
-    <textarea id="agentMsg" rows="3" placeholder="Reply as the human agent…"></textarea>
-    <input id="agentName" placeholder="Agent name" value="Priya">
-    <button id="agentSend" type="button" disabled>Send as agent</button>
+    <div id="agentPanel">
+      <div class="state"><span class="dot"></span><span id="agentState">Waiting for an escalation</span></div>
+      <p class="hint">When the bot escalates, the graph suspends at <code>await_human</code>. Reply here as the agent to resume that exact conversation.</p>
+      <textarea id="agentMsg" rows="3" placeholder="Reply as the human agent…"></textarea>
+      <input id="agentName" placeholder="Agent name" value="Priya">
+      <button id="agentSend" type="button" disabled>Send as agent</button>
+    </div>
+
+    <h2>Try these</h2>
+    <div class="chips" id="samples"></div>
+
   </aside>
 </main>
 
 <script>
 const API = "/api/v1";
-let sessionId = null, awaitingHuman = false, lastStats = {};
+let sessionId = null, awaitingHuman = false, wasAwaiting = false, lastStats = {};
 
 const $ = (id) => document.getElementById(id);
 const log = $("log");
@@ -206,8 +230,23 @@ function setStats(r){
 
   awaitingHuman = !!r.awaiting_human;
   $("agentSend").disabled = !awaitingHuman;
-  $("p-esc").textContent = awaitingHuman ? "waiting for human agent" : "";
+  $("agentPanel").classList.toggle("armed", awaitingHuman);
+  $("agentState").textContent = awaitingHuman
+    ? "Escalated — this conversation is waiting for you"
+    : "Waiting for an escalation";
+  if(awaitingHuman && !$("agentMsg").value){
+    $("agentMsg").placeholder = "Reply as the human agent — the customer sees this";
+  }
+  // The sidebar scrolls, so an armed panel can sit below the fold. Bring it to the
+  // user rather than expecting them to go looking for it.
+  if(awaitingHuman && !wasAwaiting){
+    $("agentPanel").scrollIntoView({block:"nearest", behavior:"smooth"});
+    $("agentMsg").focus({preventScroll:true});
+  }
+  wasAwaiting = awaitingHuman;
+  $("p-esc").textContent = awaitingHuman ? "waiting for human agent →" : "";
   $("p-esc").className = "pill " + (awaitingHuman ? "off" : "");
+  $("p-esc").hidden = !awaitingHuman;
   $("p-session").textContent = sessionId ? "session "+sessionId.slice(4,12) : "no session";
 }
 
@@ -287,6 +326,11 @@ $("agentSend").onclick = async ()=>{
   addBot({answer:`[${r.agent_name}] ${r.answer}`, answer_type:"handoff_reply",
           path:r.path, message_id:r.message_id});
   setStats({...lastStats, awaiting_human:false, escalated:true, turn_count:lastStats.turns});
+};
+
+$("p-esc").onclick = ()=>{
+  $("agentPanel").scrollIntoView({block:"center", behavior:"smooth"});
+  $("agentMsg").focus({preventScroll:true});
 };
 
 $("customer").onchange = async ()=>{

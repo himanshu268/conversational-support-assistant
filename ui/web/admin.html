@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knowledge base · ShopSphere Support</title>
+<style>
+  :root{
+    --bg:#0f1117; --panel:#171a23; --panel2:#1e2230; --line:#2a2f3e;
+    --text:#e8eaf0; --muted:#9aa3b8; --accent:#5b8cff; --accent2:#7c5cff;
+    --ok:#2fbf71; --warn:#f0a92e; --bad:#e5484d; --radius:12px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+       background:var(--bg);color:var(--text);min-height:100vh}
+  header{display:flex;align-items:center;gap:12px;padding:12px 18px;background:var(--panel);
+         border-bottom:1px solid var(--line);flex-wrap:wrap;position:sticky;top:0;z-index:5}
+  header h1{font-size:16px;margin:0;font-weight:600}
+  .pill{font-size:11px;padding:3px 9px;border-radius:99px;background:var(--panel2);
+        border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+  .pill.on{color:var(--ok);border-color:#20563c}
+  .pill.off{color:var(--warn);border-color:#5b4520}
+  .spacer{flex:1}
+  a{color:var(--accent)}
+  main{max-width:1180px;margin:0 auto;padding:22px 18px 80px;display:grid;gap:22px}
+  @media(min-width:1000px){main{grid-template-columns:minmax(0,1fr) 400px}}
+  section{min-width:0}
+  h2{font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);
+     margin:0 0 10px;font-weight:600}
+  .cards{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;
+        padding:9px 13px;min-width:96px}
+  .stat b{display:block;font-size:19px;font-variant-numeric:tabular-nums}
+  .stat span{font-size:11px;color:var(--muted)}
+  table{border-collapse:collapse;width:100%;font-size:13px;background:var(--panel);
+        border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  th,td{text-align:left;padding:8px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);
+     background:var(--panel2);font-weight:600;white-space:nowrap}
+  tr:last-child td{border-bottom:0}
+  td.q{max-width:340px}
+  .tag{display:inline-block;font-size:10px;padding:2px 7px;border-radius:99px;
+       background:var(--panel2);border:1px solid var(--line);color:var(--muted);margin:0 3px 3px 0}
+  .tag.ok{color:var(--ok);border-color:#20563c}
+  .tag.warn{color:var(--warn);border-color:#5b4520}
+  .tag.new{color:var(--accent);border-color:#2b3f6b}
+  .tscroll{overflow-x:auto}
+  form{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;
+       display:flex;flex-direction:column;gap:11px}
+  form > *{flex:0 0 auto}
+  label{font-size:11px;color:var(--muted);display:block;margin-bottom:4px}
+  input,textarea,select{width:100%;background:var(--panel2);border:1px solid var(--line);
+        color:var(--text);border-radius:8px;padding:9px;font:inherit;font-size:13.5px}
+  textarea{min-height:120px;resize:vertical;line-height:1.5}
+  input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent)}
+  button{background:var(--panel2);border:1px solid var(--line);color:var(--text);
+         border-radius:8px;padding:9px 14px;cursor:pointer;font:inherit;font-size:13px}
+  button:hover:not(:disabled){border-color:var(--accent)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  button.primary:hover:not(:disabled){filter:brightness(1.08)}
+  button.danger:hover:not(:disabled){border-color:var(--bad);color:var(--bad)}
+  button.sm{padding:4px 9px;font-size:11.5px}
+  .row{display:flex;gap:8px;align-items:center}
+  .hint{font-size:11px;color:var(--muted);margin:0}
+  .flash{border-radius:8px;padding:10px 13px;font-size:12.5px;display:none}
+  .flash.show{display:block}
+  .flash.good{background:#10201a;border:1px solid #20563c;color:#a8e6c1}
+  .flash.bad{background:#221416;border:1px solid #4a2a2c;color:#f0b4b2}
+  .flash code{background:rgba(0,0,0,.25);padding:1px 4px;border-radius:3px}
+  details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+  summary{cursor:pointer;font-size:12px;color:var(--muted)}
+  .empty{color:var(--muted);font-size:12.5px;padding:14px;text-align:center}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Knowledge base</h1>
+  <span class="pill" id="p-index">…</span>
+  <span class="pill" id="p-auth">not signed in</span>
+  <span class="spacer"></span>
+  <a href="/" class="pill">← back to chat</a>
+</header>
+
+<main>
+  <section>
+    <h2>What is indexed</h2>
+    <div class="cards" id="stats"></div>
+
+    <h2>Runtime entries <span class="hint">— added, overridden or retired here</span></h2>
+    <div class="tscroll"><table id="entries">
+      <thead><tr><th>Question</th><th>Category</th><th>State</th><th>Chunk id</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+
+    <h2 style="margin-top:22px">Authored corpus <span class="hint">— from data/, edit by overriding</span></h2>
+    <details>
+      <summary>Show the 86 authored entries</summary>
+      <div class="tscroll" style="margin-top:10px"><table id="files">
+        <thead><tr><th>Question</th><th>Type</th><th>Category</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </details>
+  </section>
+
+  <section>
+    <h2>Sign in <span class="hint">— required to change anything</span></h2>
+    <form id="loginForm" autocomplete="on">
+      <div><label for="u">Username or email</label><input id="u" value="aarti" autocomplete="username"></div>
+      <div><label for="pw">Password</label><input id="pw" type="password" value="Sup3rSecret!" autocomplete="current-password"></div>
+      <div class="row">
+        <button class="primary" id="loginBtn" type="submit">Sign in</button>
+        <button id="logoutBtn" type="button" hidden>Sign out</button>
+      </div>
+      <p class="hint">The seeded demo login is <code>aarti / Sup3rSecret!</code> (<code>make seed</code>).</p>
+    </form>
+
+    <h2 style="margin-top:22px" id="formTitle">Add a FAQ</h2>
+    <form id="faqForm">
+      <div class="flash" id="flash"></div>
+      <div>
+        <label for="question">Question <span class="hint">— phrase it the way a customer would</span></label>
+        <input id="question" placeholder="Do you sell refurbished laptops?" required>
+      </div>
+      <div>
+        <label for="answer">Answer <span class="hint">— only facts stated here can be quoted</span></label>
+        <textarea id="answer" placeholder="Yes. Refurbished laptops carry a 12-month warranty and the standard 15-day electronics return window." required></textarea>
+      </div>
+      <div class="row">
+        <div style="flex:1"><label for="category">Category</label><select id="category"></select></div>
+        <div style="flex:1"><label for="tags">Tags <span class="hint">comma separated</span></label><input id="tags" placeholder="refurbished, warranty"></div>
+      </div>
+      <div>
+        <label for="chunkId">Override chunk id <span class="hint">— leave blank to add a new entry</span></label>
+        <input id="chunkId" placeholder="e.g. FAQ-009">
+      </div>
+      <div class="row">
+        <button class="primary" id="saveBtn" type="submit" disabled>Save &amp; re-embed</button>
+        <button id="cancelEdit" type="button" hidden>Cancel edit</button>
+      </div>
+      <p class="hint">Saving re-embeds the corpus and then searches for this question to
+        prove the change is live. Typically under a second.</p>
+    </form>
+  </section>
+</main>
+
+<script>
+const API = "/api/v1";
+let token = sessionStorage.getItem("kbToken") || "";
+let editingId = null;
+
+const $ = (id) => document.getElementById(id);
+const authHeaders = () => token ? {"Authorization": "Bearer " + token} : {};
+
+function flash(msg, good = true){
+  const el = $("flash");
+  el.className = "flash show " + (good ? "good" : "bad");
+  el.innerHTML = msg;
+  if(good) setTimeout(() => { el.className = "flash"; }, 9000);
+}
+
+function setAuth(on, who){
+  $("p-auth").textContent = on ? ("signed in as " + who) : "not signed in";
+  $("p-auth").className = "pill " + (on ? "on" : "off");
+  $("saveBtn").disabled = !on;
+  $("loginBtn").hidden = on;
+  $("logoutBtn").hidden = !on;
+}
+
+async function api(path, opts = {}){
+  const res = await fetch(API + path, {
+    ...opts,
+    headers: {"Content-Type": "application/json", ...authHeaders(), ...(opts.headers || {})},
+  });
+  const body = await res.json().catch(() => ({}));
+  if(!res.ok) throw new Error(body.detail || (res.status + " " + res.statusText));
+  return body;
+}
+
+// ── loading ──────────────────────────────────────────────────────────────────
+async function loadOverview(){
+  const o = await api("/kb/overview");
+  $("stats").innerHTML = [
+    ["Indexed", o.indexed_chunks, "chunks embedded"],
+    ["Authored", o.file_entries, `${o.file_faqs} FAQ · ${o.file_policy_sections} policy`],
+    ["Added", o.manual_entries, "new entries"],
+    ["Overridden", o.overrides, "authored entries"],
+    ["Retired", o.disabled, "excluded"],
+  ].map(([k, v, s]) => `<div class="stat"><b>${v}</b><span>${k}</span><span style="display:block;opacity:.7">${s}</span></div>`).join("");
+  $("p-index").textContent = o.indexed_chunks + " chunks indexed";
+  $("p-index").className = "pill on";
+
+  const sel = $("category");
+  if(!sel.options.length){
+    o.categories.forEach(c => {
+      const opt = document.createElement("option");
+      opt.value = c; opt.textContent = c.replace(/_/g, " ");
+      sel.appendChild(opt);
+    });
+  }
+}
+
+async function loadEntries(){
+  const rows = await api("/kb/faqs");
+  const body = $("entries").querySelector("tbody");
+  if(!rows.length){
+    body.innerHTML = `<tr><td colspan="5" class="empty">Nothing changed at runtime yet — the index is the authored corpus.</td></tr>`;
+    return;
+  }
+  body.innerHTML = rows.map(r => `
+    <tr>
+      <td class="q">${escapeHtml(r.question)}
+        ${(r.tags || []).map(t => `<span class="tag">${escapeHtml(t)}</span>`).join("")}</td>
+      <td>${r.category.replace(/_/g, " ")}</td>
+      <td>
+        <span class="tag ${r.status === "active" ? "ok" : "warn"}">${r.status}</span>
+        <span class="tag ${r.origin === "manual" ? "new" : ""}">${r.origin}</span>
+      </td>
+      <td><code>${escapeHtml(r.chunk_id)}</code></td>
+      <td style="white-space:nowrap">
+        <button class="sm" data-edit="${r.id}">Edit</button>
+        <button class="sm danger" data-del="${r.id}">Delete</button>
+      </td>
+    </tr>`).join("");
+
+  body.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => startEdit(rows.find(r => r.id === b.dataset.edit)));
+  body.querySelectorAll("[data-del]").forEach(b => b.onclick = () => remove(b.dataset.del));
+}
+
+async function loadFiles(){
+  const rows = await api("/kb/faqs/files");
+  $("files").querySelector("tbody").innerHTML = rows.map(r => `
+    <tr>
+      <td class="q">${escapeHtml(r.question)}
+        ${r.overridden ? '<span class="tag new">overridden</span>' : ""}
+        ${r.disabled ? '<span class="tag warn">retired</span>' : ""}</td>
+      <td>${r.doc_type}</td>
+      <td>${r.category.replace(/_/g, " ")}</td>
+      <td style="white-space:nowrap">
+        <button class="sm" data-override="${escapeHtml(r.chunk_id)}" data-q="${escapeHtml(r.question)}" data-cat="${r.category}">Override</button>
+        ${r.disabled ? "" : `<button class="sm danger" data-disable="${escapeHtml(r.chunk_id)}">Retire</button>`}
+      </td>
+    </tr>`).join("");
+
+  $("files").querySelectorAll("[data-override]").forEach(b => b.onclick = () => {
+    editingId = null;
+    $("formTitle").textContent = "Override an authored entry";
+    $("chunkId").value = b.dataset.override;
+    $("question").value = b.dataset.q;
+    $("category").value = b.dataset.cat;
+    $("answer").value = "";
+    $("answer").focus();
+    $("cancelEdit").hidden = false;
+  });
+  $("files").querySelectorAll("[data-disable]").forEach(b => b.onclick = () => disableFile(b.dataset.disable));
+}
+
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, ch =>
+  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+
+function reportWrite(what, r){
+  const chk = r.retrieval_check;
+  let msg = `${what}. Re-embedded in <code>${r.reindexed_ms} ms</code>, `
+          + `<code>${r.indexed_chunks}</code> chunks indexed.`;
+  if(chk){
+    msg += chk.grounded
+      ? `<br>Verified searchable: <code>${chk.top_chunks[0]}</code> at score <code>${chk.top_score}</code>.`
+      : `<br><strong>Warning:</strong> re-embedded, but this question does not retrieve
+         above the grounding threshold (score <code>${chk.top_score}</code>). Try phrasing
+         the question the way a customer would.`;
+  }
+  flash(msg, !chk || chk.grounded);
+}
+
+// ── writes ───────────────────────────────────────────────────────────────────
+function resetForm(){
+  editingId = null;
+  $("formTitle").textContent = "Add a FAQ";
+  ["question","answer","tags","chunkId"].forEach(id => $(id).value = "");
+  $("cancelEdit").hidden = true;
+}
+
+function startEdit(row){
+  editingId = row.id;
+  $("formTitle").textContent = "Edit entry";
+  $("question").value = row.question;
+  $("answer").value = row.answer;
+  $("category").value = row.category;
+  $("tags").value = (row.tags || []).join(", ");
+  $("chunkId").value = "";
+  $("cancelEdit").hidden = false;
+  $("answer").focus();
+}
+
+$("cancelEdit").onclick = resetForm;
+
+$("faqForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const payload = {
+    question: $("question").value.trim(),
+    answer: $("answer").value.trim(),
+    category: $("category").value,
+    tags: $("tags").value.split(",").map(t => t.trim()).filter(Boolean),
+  };
+  const chunkId = $("chunkId").value.trim();
+  $("saveBtn").disabled = true;
+  try{
+    let r;
+    if(editingId){
+      r = await api(`/kb/faqs/${editingId}`, {method:"PUT", body: JSON.stringify(payload)});
+      reportWrite("Entry updated", r);
+    }else{
+      if(chunkId) payload.chunk_id = chunkId;
+      r = await api("/kb/faqs", {method:"POST", body: JSON.stringify(payload)});
+      reportWrite(chunkId ? "Authored entry overridden" : "FAQ added", r);
+    }
+    resetForm();
+    await refresh();
+  }catch(err){ flash("Could not save: " + escapeHtml(err.message), false); }
+  finally{ $("saveBtn").disabled = !token; }
+};
+
+async function remove(id){
+  if(!confirm("Delete this entry? If it overrides an authored FAQ, the original comes back.")) return;
+  try{
+    const r = await api(`/kb/faqs/${id}`, {method:"DELETE"});
+    reportWrite(`Deleted <code>${escapeHtml(r.deleted_chunk_id)}</code>`, r);
+    await refresh();
+  }catch(err){ flash("Could not delete: " + escapeHtml(err.message), false); }
+}
+
+async function disableFile(chunkId){
+  if(!confirm(`Retire ${chunkId}? It stays in the files but leaves the index.`)) return;
+  try{
+    const r = await api(`/kb/faqs/files/${encodeURIComponent(chunkId)}/disable`, {method:"POST"});
+    reportWrite(`Retired <code>${escapeHtml(chunkId)}</code>`, r);
+    await refresh();
+  }catch(err){ flash("Could not retire: " + escapeHtml(err.message), false); }
+}
+
+// ── auth ─────────────────────────────────────────────────────────────────────
+$("loginForm").onsubmit = async (e) => {
+  e.preventDefault();
+  try{
+    const r = await api("/auth/login", {method:"POST", body: JSON.stringify({
+      username: $("u").value.trim(), password: $("pw").value })});
+    token = r.access_token;
+    sessionStorage.setItem("kbToken", token);
+    setAuth(true, r.user.username);
+    flash("Signed in — you can now change the knowledge base.");
+  }catch(err){
+    flash("Sign in failed: " + escapeHtml(err.message)
+      + '. Run <code>make seed</code> to create the demo login, or register at <code>/docs</code>.', false);
+  }
+};
+
+$("logoutBtn").onclick = () => {
+  token = ""; sessionStorage.removeItem("kbToken"); setAuth(false);
+};
+
+async function refresh(){
+  await Promise.all([loadOverview(), loadEntries(), loadFiles()]);
+}
+
+(async function init(){
+  setAuth(false);
+  if(token){
+    try{
+      const me = await api("/auth/me");
+      setAuth(true, me.username);
+    }catch(e){ token = ""; sessionStorage.removeItem("kbToken"); }
+  }
+  try{ await refresh(); }
+  catch(err){ flash("Could not load the knowledge base: " + escapeHtml(err.message), false); }
+})();
+</script>
+</body>
+</html>
